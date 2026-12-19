@@ -144,6 +144,16 @@ def train(ppo_cfg: PPOConfig, run_dir: str, rt, env_cfg: EnvConfig = EnvConfig()
       stopped = "diverged"
       print(f"!! non-finite loss at iteration {it + 1}; stopping. Last saved checkpoint is intact.")
       break
+    if (ppo_cfg.collapse_check_iter > 0 and (it + 1) == ppo_cfg.collapse_check_iter
+        and not resume and not init_policy):
+      if (m["curriculum/tracking"] < ppo_cfg.collapse_min_tracking
+          and m["curriculum/dr_level"] <= 0.0
+          and m.get("reward/feet_air_time", 0.0) <= 0.0):
+        stopped = "collapsed"
+        print(f"!! standing-still collapse detected at iteration {it + 1} "
+              f"(tracking={m['curriculum/tracking']:.3f}, dr_level={m['curriculum/dr_level']:.2f}, "
+              f"air_time={m.get('reward/feet_air_time', 0.0):+.5f}, std={m['policy/std']:.3f}); aborting early.")
+        break
     if (it + 1) % ppo_cfg.ckpt_every == 0:
       save("latest")
     iter_time = 0.9 * iter_time + 0.1 * (time.time() - t_it) if iter_time else time.time() - t_it

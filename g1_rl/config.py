@@ -47,11 +47,11 @@ class CommandConfig:
   lin_vel_x: tuple = (-0.6, 1.0)  # m/s, forward
   lin_vel_y: tuple = (-0.5, 0.5)  # m/s, left
   ang_vel_z: tuple = (-1.0, 1.0)  # rad/s, yaw
-  zero_prob: float = 0.2  # fraction of commands that are "stand still" (v0.9: 0.1 -> 0.2)
+  zero_prob: float = 0.15  # v1.0.1: 0.2 -> 0.15 (lower standing-still tracking baseline)
   deadband: float = 0.05  # |component| below this is snapped to 0 (v0.9: 0.1 -> 0.05)
   # (v0.9) Fraction of commands drawn from the small range below, so slow walking and
   # slow turning are practised (v3 stood still for commands under ~0.2 m/s, 0.3 rad/s).
-  small_prob: float = 0.2
+  small_prob: float = 0.15  # v1.0.1: 0.2 -> 0.15
   small_range: tuple = (0.3, 0.3, 0.4)  # |vx|, |vy| (m/s), |wz| (rad/s) for small commands
   resample_steps: tuple = (250, 500)  # resample every 5-10 s (at 50 Hz)
 
@@ -61,13 +61,13 @@ def _default_weights():
   # 1.0 held for a whole 20 s episode adds 20 to the return. Positive = reward.
   return {
       # task
-      "tracking_lin_vel": 1.5,  # exp(-|v_xy_cmd - v_xy|^2 / tracking_sigma), heading frame
+      "tracking_lin_vel": 2.5,  # v1.0.1: 1.5 -> 2.5 so walking clearly beats standing still
       # (v0.9.1) sharp kernels on top of the broad ones: the broad ones give a gradient from
       # far away, these make small errors (and ignoring small commands) cost reward.
       "tracking_lin_vel_fine": 0.5,  # exp(-|err|^2 / tracking_fine_sigma)
       "tracking_ang_vel_fine": 0.5,
       "tracking_ang_vel": 1.0,  # (v0.7: was 0.75) exp(-(wz_cmd - wz)^2 / sigma)
-      "alive": 0.25,
+      "alive": 0.1,  # v1.0.1: 0.25 -> 0.10 (reduce free standing reward)
       # gait shaping (uses the gait clock the policy observes)
       "feet_phase": 1.0,  # swing-foot height follows the clock
       "gait_contact": 0.5,  # stance/swing pattern matches the clock
@@ -121,7 +121,7 @@ class RewardConfig:
   base_height_target: float = 0.74  # m, pelvis; the bent-knee pose stands at ~0.74-0.75
   swing_height: float = 0.08  # m, peak foot clearance commanded by the gait clock
   feet_phase_sigma: float = 0.005
-  air_time_target: float = 0.3  # s; touchdowns after shorter swings are penalised
+  air_time_target: float = 0.2  # s (v1.0.1: 0.3 -> 0.2; swing half-cycle at 1.5 Hz is 0.33 s)
   air_time_max_bonus: float = 0.2  # s; cap so the policy cannot farm long hops
   # Zero command but base faster than this (m/s, horizontal): the feet follow the
   # gait clock and stand_still is off, so a pushed robot may step to recover (v0.7).
@@ -211,7 +211,7 @@ class PPOConfig:
   clip_eps: float = 0.2
   value_clip_eps: float = 0.2
   value_coef: float = 1.0
-  entropy_coef: float = 0.002  # v0.9.1: 0.005 -> 0.002 (std ran away in g1_walk_v4)
+  entropy_coef: float = 0.005  # v1.0.1: restored 0.005 (0.002 collapsed hip/knee std to 0.05)
   max_grad_norm: float = 1.0
   learning_rate: float = 1e-3  # initial; adapted per minibatch to keep KL near desired_kl
   adaptive_lr: bool = True
@@ -228,14 +228,17 @@ class PPOConfig:
   # v1.0: 0.5 -> 1.0. g1_walk_v4 kept 17 % of its outputs at +-1, but that came mostly from
   # its action std running away (fixed in v0.9.1); 2.0 drove saturation to 1 % in the CPU
   # fine-tune while tracking fell, so v1.0 takes the middle value.
-  bound_coef: float = 1.0
+  bound_coef: float = 0.5  # v1.0.1: 1.0 -> 0.5
   # (v0.8) Mirror loss: |mu(mirror(obs)) - mirror(mu(obs))|^2 (see symmetry.py). 0 = off.
-  symmetry_coef: float = 1.0
+  symmetry_coef: float = 0.5  # v1.0.1: 1.0 -> 0.5
   # domain-randomisation curriculum (level 0 = nominal robot, 1 = full ranges)
   dr_level_start: float = 0.0
   dr_level_step: float = 0.02  # added after each iteration that meets both criteria below
   curriculum_tracking: float = 0.6  # tracking_lin_vel reward (broad kernel) >= this fraction of its max
   curriculum_survival_steps: float = 800.0  # falls rarer than once per this many env steps
+  # Early-abort guard (v1.0.1): stop at this iteration if still stuck standing still (0 = off).
+  collapse_check_iter: int = 200
+  collapse_min_tracking: float = 0.65
   # warm start (v1.0): continue from an exported policy (e.g. g1_walk_v4's policy_final.npz)
   critic_warmup_iters: int = 0  # iterations that train only the fresh critic (policy frozen)
   warm_start_std: float = 0.35  # action std the warm-started policy explores with
@@ -263,5 +266,5 @@ PRESETS = {
     "full": PPOConfig(),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
-                       log_every=1, ckpt_every=5, dr_level_start=0.5),
+                       log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
 }

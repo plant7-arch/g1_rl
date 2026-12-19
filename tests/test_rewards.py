@@ -147,8 +147,9 @@ def test_feet_flat_and_distance(consts):
 def test_air_time_on_touchdown_only(consts):
   i = baseline(consts)
   long_step = i._replace(first_contact=jnp.array([True, False]), air_time=jnp.array([0.45, 0.0]))
+  expected_bonus = min(0.45 - CFG.air_time_target, CFG.air_time_max_bonus)
   assert terms_of(long_step, consts)["feet_air_time"] == pytest.approx(
-      W["feet_air_time"] * 0.15 * DT, rel=1e-4)
+      W["feet_air_time"] * expected_bonus * DT, rel=1e-4)
   short_step = long_step._replace(air_time=jnp.array([0.1, 0.0]))
   assert terms_of(short_step, consts)["feet_air_time"] < 0  # shuffling is penalised
   huge = long_step._replace(air_time=jnp.array([2.0, 0.0]))  # capped

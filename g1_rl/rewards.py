@@ -119,7 +119,8 @@ def _feet_phase(i, c, cfg):
 
 def _gait_contact(i, c, cfg):
   want_contact = _swing(i, cfg) < 0.5
-  return jnp.mean((i.contact == want_contact).astype(jnp.float32))
+  # v1.0.1: require both feet to match so standing with both feet down scores 0 during swing.
+  return jnp.all(i.contact == want_contact).astype(jnp.float32)
 
 
 def _feet_air_time(i, c, cfg):
