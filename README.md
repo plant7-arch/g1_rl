@@ -1,33 +1,33 @@
-&lt;div align=&quot;center&quot;&gt;
+<div align="center">
 
-&lt;h1&gt;
-  &lt;img src=&quot;assets/logo.png&quot; height=&quot;48&quot; align=&quot;absmiddle&quot; alt=&quot;g1_rl logo&quot; /&gt;
-  &amp;nbsp;g1_rl
-&lt;/h1&gt;
+<h1>
+  <img src="assets/logo.png" height="48" align="absmiddle" alt="g1_rl logo" />
+  &nbsp;g1_rl
+</h1>
 
-&lt;h3&gt;End-to-End GPU Reinforcement Learning for Unitree G1 Locomotion&lt;/h3&gt;
+<h3>End-to-End GPU Reinforcement Learning for Unitree G1 Locomotion</h3>
 
-&lt;p&gt;
-  &lt;a href=&quot;https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml&quot;&gt;&lt;img src=&quot;https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg&quot; alt=&quot;CI&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;#results-v102--13--13-readiness-checks&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/Readiness-13%2F13_Passed-22c55e?style=flat&amp;logo=checkmarx&amp;logoColor=white&quot; alt=&quot;Readiness 13/13&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;pretrained/g1_walk_v102/&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/Pretrained-ONNX_%2B_NPZ-005CED?style=flat&amp;logo=onnx&amp;logoColor=white&quot; alt=&quot;Pretrained ONNX + NPZ&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;notebooks/kaggle_overnight.ipynb&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/Train-Kaggle_2xT4-20BEFF?style=flat&amp;logo=kaggle&amp;logoColor=white&quot; alt=&quot;Kaggle 2xT4&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;https://mujoco.readthedocs.io/en/stable/mjx.html&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/Physics-MuJoCo_MJX-E65100?style=flat&amp;logo=google&amp;logoColor=white&quot; alt=&quot;MuJoCo MJX&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;g1_rl/ppo.py&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/PPO-Pure_JAX-8B5CF6?style=flat&amp;logo=python&amp;logoColor=white&quot; alt=&quot;Pure JAX PPO&quot; /&gt;&lt;/a&gt;
-&lt;/p&gt;
+<p>
+  <a href="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml"><img src="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="#results-v102--13--13-readiness-checks"><img src="https://img.shields.io/badge/Readiness-13%2F13_Passed-22c55e?style=flat&logo=checkmarx&logoColor=white" alt="Readiness 13/13" /></a>
+  <a href="pretrained/g1_walk_v102/"><img src="https://img.shields.io/badge/Pretrained-ONNX_%2B_NPZ-005CED?style=flat&logo=onnx&logoColor=white" alt="Pretrained ONNX + NPZ" /></a>
+  <a href="notebooks/kaggle_overnight.ipynb"><img src="https://img.shields.io/badge/Train-Kaggle_2xT4-20BEFF?style=flat&logo=kaggle&logoColor=white" alt="Kaggle 2xT4" /></a>
+  <a href="https://mujoco.readthedocs.io/en/stable/mjx.html"><img src="https://img.shields.io/badge/Physics-MuJoCo_MJX-E65100?style=flat&logo=google&logoColor=white" alt="MuJoCo MJX" /></a>
+  <a href="g1_rl/ppo.py"><img src="https://img.shields.io/badge/PPO-Pure_JAX-8B5CF6?style=flat&logo=python&logoColor=white" alt="Pure JAX PPO" /></a>
+</p>
 
-&lt;p&gt;
-  &lt;a href=&quot;pyproject.toml&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&amp;logo=python&amp;logoColor=white&quot; alt=&quot;Python 3.10+&quot; /&gt;&lt;/a&gt;
-  &lt;a href=&quot;https://github.com/plant7-arch/g1_rl/releases/tag/v1.0.2&quot;&gt;&lt;img src=&quot;https://img.shields.io/badge/Version-v1.0.2-1f2937?style=flat&amp;logo=github&amp;logoColor=white&quot; alt=&quot;Version v1.0.2&quot; /&gt;&lt;/a&gt;
-&lt;/p&gt;
+<p>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.10+" /></a>
+  <a href="https://github.com/plant7-arch/g1_rl/releases/tag/v1.0.2"><img src="https://img.shields.io/badge/Version-v1.0.2-1f2937?style=flat&logo=github&logoColor=white" alt="Version v1.0.2" /></a>
+</p>
 
-&lt;br /&gt;
+<br />
 
-&lt;img width=&quot;720&quot; height=&quot;405&quot; alt=&quot;Unitree G1 walking demo&quot; src=&quot;https://github.com/user-attachments/assets/d867687a-e872-49ec-ab67-284d432430f9&quot; /&gt;
+<img width="720" height="405" alt="Unitree G1 walking demo" src="https://github.com/user-attachments/assets/d867687a-e872-49ec-ab67-284d432430f9" />
 
-&lt;/div&gt;
+</div>
 
-A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Unitree G1** humanoid ([MuJoCo Menagerie](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fgoogle-deepmind%2Fmujoco_menagerie%2Ftree%2Fmain%2Funitree_g1)) to track velocity commands on flat ground and slopes, with full sim-to-sim verification and standalone ONNX export.
+A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Unitree G1** humanoid ([MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)) to track velocity commands on flat ground and slopes, with full sim-to-sim verification and standalone ONNX export.
 
 - **Simulation:** MuJoCo **MJX** runs 8,192 robots in parallel on GPU with per-episode domain randomisation.
 - **Learning:** **Custom PPO** written in plain JAX (no Flax, Optax, or Brax); training stays entirely on device.
@@ -35,7 +35,7 @@ A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Uni
 
 ## Results (`v1.0.2` — 13 / 13 Readiness Checks)
 
-Fine-tuned for 100.1M env steps (509 iterations, 2.11 h on Kaggle 2× T4) from `v1.0.1` (`g1_walk_v101`, 350M steps from scratch). Full version progression (`v0.8 → v1.0.2`) is in [docs/training\_log.md](https://www.google.com/search?q=docs%2Ftraining_log.md).
+Fine-tuned for 100.1M env steps (509 iterations, 2.11 h on Kaggle 2× T4) from `v1.0.1` (`g1_walk_v101`, 350M steps from scratch). Full version progression (`v0.8 → v1.0.2`) is in [docs/training_log.md](docs/training_log.md).
 
 | Readiness check / metric | `v1.0.0` | `v1.0.1` | `v1.0.2` | Target |
 |---|---|---|---|---|
@@ -87,12 +87,12 @@ Use `--platform cpu` on any script to force CPU.
 
 ### 3. Train on Kaggle (2× T4 GPU, Internet on)
 
-Open [notebooks/kaggle\_overnight.ipynb](https://www.google.com/search?q=notebooks%2Fkaggle_overnight.ipynb) (full overnight run) or [notebooks/kaggle\_train.ipynb](https://www.google.com/search?q=notebooks%2Fkaggle_train.ipynb) (interactive phase checks) and click **Run All**.
+Open [`notebooks/kaggle_overnight.ipynb`](notebooks/kaggle_overnight.ipynb) (full overnight run) or [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) (interactive phase checks) and click **Run All**.
 
 ## Documentation
 
-- **[Architecture \& Pipeline (docs/architecture.md)](https://www.google.com/search?q=docs%2Farchitecture.md)** — Environment, 22-term reward design, domain randomisation, custom JAX PPO, evaluation suite, ONNX export, and MJX design notes.
-- **[Training Log \& Lessons (docs/training\_log.md)](https://www.google.com/search?q=docs%2Ftraining_log.md)** — Iterative improvements from `v0.8` through `v1.0.2` (collapse recovery, symmetry/bound losses, OOD robustness).
+- **[Architecture & Pipeline (`docs/architecture.md`)](docs/architecture.md)** — Environment, 22-term reward design, domain randomisation, custom JAX PPO, evaluation suite, ONNX export, and MJX design notes.
+- **[Training Log & Lessons (`docs/training_log.md`)](docs/training_log.md)** — Iterative improvements from `v0.8` through `v1.0.2` (collapse recovery, symmetry/bound losses, OOD robustness).
 
 ## Project layout
 
@@ -109,4 +109,4 @@ tests/                   Pytest suite (runs on GPU or CPU with buffer-donation e
 
 ## Credits
 
-Unitree G1 MJCF/mesh model from [Google DeepMind MuJoCo Menagerie](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fgoogle-deepmind%2Fmujoco_menagerie%2Ftree%2Fmain%2Funitree_g1) (see [assets/LICENSE](https://www.google.com/search?q=assets%2FLICENSE)).
+Unitree G1 MJCF/mesh model from [Google DeepMind MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1) (see [`assets/LICENSE`](assets/LICENSE)).
