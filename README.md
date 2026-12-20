@@ -281,6 +281,52 @@ The evaluation report adds a check that at most 5 % of actions are pinned at ±1
 Run: `notebooks/kaggle_overnight.ipynb` with `RUN_NAME = "g1_walk_final"`, `MAX_HOURS = 7.2`
 (350M steps take ~7.1 h; ~7.5 h in total including evaluation and export).
 
+## Release results (v1.0.1 – v1.0.2): 13 / 13 readiness checks
+
+`v1.0.0` (`g1_walk_final`) collapsed to standing still (2 / 13 checks, 0.00 m in 10 s): lowering
+`entropy_coef` to 0.002 and raising `bound_coef` / `symmetry_coef` to 1.0 made standing still score
+higher than walking under the `v1.0.0` reward weights.
+
+- **`v1.0.1` (`g1_walk_v101`, 350M steps from scratch, ~7.1 h on 2× T4):** raised
+  `tracking_lin_vel` (1.5 → 2.5), lowered `alive` (0.25 → 0.10), tightened `gait_contact` to
+  require both feet to match the clock, lowered `air_time_target` (0.30 → 0.20 s), restored
+  `entropy_coef` = 0.005 with `std` capped at 0.75, and added an early-collapse guard. Passed
+  **10 / 13** checks (4.98 m / 10 s walk, 0.11 m/s linear error, 100 % CPU sim-to-sim, 9° slopes,
+  1.5 m/s walk pushes), missing yaw error (0.34 rad/s), small commands (0.54, pure-yaw only), and
+  upper-body saturation (0.12).
+- **`v1.0.2` (`g1_walk_v102`, 100M-step warm-start `--preset finetune` from `v1.0.1`, 2.11 h on
+  2× T4):** raised `tracking_ang_vel` (1.0 → 2.0) and `tracking_ang_vel_fine` (0.5 → 0.8), added
+  12 % pure in-place yaw commands (`pure_yaw_prob = 0.12`), moved the bound-loss margin to 0.90
+  (`bound_coef = 1.5`), raised `shoulder_pitch` pose weight (0.2 → 0.8), and ran at `dr_level = 1.0`
+  with `entropy_coef = 0.001` and 20 critic warm-up iterations. Passed **13 / 13** readiness checks
+  with zero regressions.
+
+| Readiness check / metric | `v1.0.0` | `v1.0.1` | `v1.0.2` | Target |
+|---|---|---|---|---|
+| **Readiness checks passed** | 2 / 13 | 10 / 13 | **13 / 13** | 13 / 13 |
+| Nominal grid survival | 0.97 | 1.00 | **1.00** | ≥ 0.98 |
+| Nominal linear velocity error (m/s) | 0.59 | 0.11 | **0.10** | ≤ 0.20 |
+| Nominal yaw-rate error (rad/s) | 0.24 | 0.34 | **0.19** | ≤ 0.25 |
+| Nominal actions pinned at ±1 | 0.00 | 0.12 | **0.00** | ≤ 0.05 |
+| Small commands (mean fraction achieved) | 0.27 | 0.54 | **0.60** | ≥ 0.60 |
+| Training conditions survival (full DR + pushes) | 0.01 | 0.95 | **0.94** | ≥ 0.90 |
+| Push recovery: walk / stand (m/s) | 0.00 / 0.00 | 1.50 / 1.00 | **1.00 / 1.00** (up to 1.50) | ≥ 0.50 |
+| Sim-to-sim CPU (training / full mesh) | 0.78 / 0.78 | 1.00 / 1.00 | **1.00 / 1.00** (fwd 1.0 err 0.05) | 1.00 |
+| Slopes ≤ 6° survival / stand drift (m/s) | 0.08 / 2.00 | 1.00 / 0.07 | **1.00 / 0.07** (survives 9°) | 1.00 / ≤ 0.15 |
+| IMU ±3° off: stand drift (m/s) | 2.00 | 0.08 | **0.07** | ≤ 0.15 |
+| Standalone `run_mujoco.py` (10 s @ 0.5 m/s) | 0.00 m | 4.98 m | **5.10 m** (0 falls) | 5.00 m |
+
+OOD stress tests (walking 0.5 m/s, `v1.0.2`): 100 % survival at 12 kg payload, friction 0.2–1.5,
+`kp` ×0.7–1.5, `kd` ×0.5–2.0, ±6 cm CoM offset, and 3-step latency; cost of transport 0.87,
+stance-foot slip 0.15 m/s.
+
+`pretrained/g1_walk_v102/` ships the 13 / 13 policy (`policy_final.npz`, `policy_final.json`, and
+`policy.onnx`; `pretrained/g1_walk_v4/` remains for historical comparison). Run it locally with:
+
+```bash
+python deploy/run_mujoco.py --policy pretrained/g1_walk_v102/policy.onnx --viewer
+```
+
 ## Export (Phase 6)
 
 ```bash
