@@ -6,7 +6,6 @@
 <h3 align="center">End-to-End GPU Reinforcement Learning for Unitree G1 Locomotion</h3>
 
 <p align="center">
-  <a href="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml"><img src="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="#results-v102--13--13-readiness-checks"><img src="https://img.shields.io/badge/Readiness-13%2F13_Passed-22c55e?style=flat&logo=checkmarx&logoColor=white" alt="Readiness 13/13" /></a>
   <a href="pretrained/g1_walk_v102/"><img src="https://img.shields.io/badge/Pretrained-ONNX_%2B_NPZ-005CED?style=flat&logo=onnx&logoColor=white" alt="Pretrained ONNX + NPZ" /></a>
   <a href="notebooks/kaggle_overnight.ipynb"><img src="https://img.shields.io/badge/Train-Kaggle_2xT4-20BEFF?style=flat&logo=kaggle&logoColor=white" alt="Kaggle 2xT4" /></a>
