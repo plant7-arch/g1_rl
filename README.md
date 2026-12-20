@@ -1,13 +1,11 @@
-<div align="center">
-
-<h1>
+<h1 align="center">
   <img src="assets/logo.png" height="48" align="absmiddle" alt="g1_rl logo" />
-  &nbsp;g1_rl
+  &nbsp;Unitree G1 RL
 </h1>
 
-<h3>End-to-End GPU Reinforcement Learning for Unitree G1 Locomotion</h3>
+<h3 align="center">End-to-End GPU Reinforcement Learning for Unitree G1 Locomotion</h3>
 
-<p>
+<p align="center">
   <a href="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml"><img src="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="#results-v102--13--13-readiness-checks"><img src="https://img.shields.io/badge/Readiness-13%2F13_Passed-22c55e?style=flat&logo=checkmarx&logoColor=white" alt="Readiness 13/13" /></a>
   <a href="pretrained/g1_walk_v102/"><img src="https://img.shields.io/badge/Pretrained-ONNX_%2B_NPZ-005CED?style=flat&logo=onnx&logoColor=white" alt="Pretrained ONNX + NPZ" /></a>
@@ -16,16 +14,17 @@
   <a href="g1_rl/ppo.py"><img src="https://img.shields.io/badge/PPO-Pure_JAX-8B5CF6?style=flat&logo=python&logoColor=white" alt="Pure JAX PPO" /></a>
 </p>
 
-<p>
+<p align="center">
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.10+" /></a>
   <a href="https://github.com/plant7-arch/g1_rl/releases/tag/v1.0.2"><img src="https://img.shields.io/badge/Version-v1.0.2-1f2937?style=flat&logo=github&logoColor=white" alt="Version v1.0.2" /></a>
+  <a href="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml"><img src="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
 </p>
 
-<br />
-
-<img width="720" height="405" alt="Unitree G1 walking demo" src="https://github.com/user-attachments/assets/d867687a-e872-49ec-ab67-284d432430f9" />
-
+<div align="center">
+  <img width="720" height="405" alt="Unitree G1 walking demo" src="https://github.com/user-attachments/assets/d867687a-e872-49ec-ab67-284d432430f9" />
 </div>
+
+<br />
 
 A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Unitree G1** humanoid ([MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)) to track velocity commands on flat ground and slopes, with full sim-to-sim verification and standalone ONNX export.
 
