@@ -1,4 +1,26 @@
-# g1_rl: Unitree G1 walking, end to end on GPU
+<div align="center">
+
+<h1>
+  <img src="assets/logo.svg" height="42" align="absmiddle" alt="g1_rl logo" />
+  &nbsp;g1_rl
+</h1>
+
+<h3>End-to-End GPU Reinforcement Learning for Unitree G1 Locomotion</h3>
+
+<p>
+  <a href="#release-results-v101--v102-13--13-readiness-checks"><img src="https://img.shields.io/badge/Readiness-13%2F13_Passed-22c55e?style=flat&logo=checkmarx&logoColor=white" alt="Readiness 13/13" /></a>
+  <a href="pretrained/g1_walk_v102/"><img src="https://img.shields.io/badge/Pretrained-ONNX_%2B_NPZ-005CED?style=flat&logo=onnx&logoColor=white" alt="Pretrained ONNX + NPZ" /></a>
+  <a href="notebooks/kaggle_overnight.ipynb"><img src="https://img.shields.io/badge/Train-Kaggle_2xT4-20BEFF?style=flat&logo=kaggle&logoColor=white" alt="Kaggle 2xT4" /></a>
+  <a href="https://mujoco.readthedocs.io/en/stable/mjx.html"><img src="https://img.shields.io/badge/Physics-MuJoCo_MJX-E65100?style=flat&logo=google&logoColor=white" alt="MuJoCo MJX" /></a>
+  <a href="g1_rl/ppo.py"><img src="https://img.shields.io/badge/PPO-Pure_JAX-8B5CF6?style=flat&logo=python&logoColor=white" alt="Pure JAX PPO" /></a>
+</p>
+
+<p>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.10+" /></a>
+  <a href="https://github.com/plant7-arch/g1_rl/tags"><img src="https://img.shields.io/badge/Version-v1.0.2-1f2937?style=flat&logo=github&logoColor=white" alt="Version v1.0.2" /></a>
+</p>
+
+</div>
 
 A from-scratch reinforcement learning pipeline that teaches the Unitree G1 humanoid
 (29 actuated joints, model from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1))
@@ -68,10 +90,29 @@ notebooks/kaggle_overnight.ipynb  the overnight training run (Save & Run All)
 1. Upload this folder (or the zip) as a Kaggle Dataset, or push it to GitHub.
 2. Open `notebooks/kaggle_train.ipynb` and run all cells.
 
-**Local GPU (Linux/WSL2 with an NVIDIA driver):**
+**Run the pretrained 13 / 13 policy locally (CPU, no JAX needed):**
 
 ```bash
-pip install -e ".[gpu,viz,dev]"
+# With uv (recommended)
+uv venv && source .venv/bin/activate
+uv pip install numpy mujoco onnxruntime
+
+# Or with pip
+pip install numpy mujoco onnxruntime
+
+python deploy/run_mujoco.py --onnx pretrained/g1_walk_v102/policy.onnx --xml assets/scene.xml --viewer
+```
+
+**Full local install (training, evaluation, tests — Linux/WSL2 with an NVIDIA driver, or drop `gpu` for CPU):**
+
+```bash
+# With uv
+uv venv && source .venv/bin/activate
+uv pip install -e ".[gpu,viz,export,dev]"
+
+# Or with pip
+pip install -e ".[gpu,viz,export,dev]"
+
 python scripts/check_setup.py              # GPU by default; falls back to CPU with a warning
 python scripts/benchmark.py --scaling
 python -m pytest -q
@@ -324,7 +365,7 @@ stance-foot slip 0.15 m/s.
 `policy.onnx`; `pretrained/g1_walk_v4/` remains for historical comparison). Run it locally with:
 
 ```bash
-python deploy/run_mujoco.py --policy pretrained/g1_walk_v102/policy.onnx --viewer
+python deploy/run_mujoco.py --onnx pretrained/g1_walk_v102/policy.onnx --xml assets/scene.xml --viewer
 ```
 
 ## Export (Phase 6)
