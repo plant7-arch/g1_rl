@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python 3.11
+        run: uv python install 3.11
+
+      - name: Install dependencies
+        run: |
+          uv venv --python 3.11
+          uv pip install -e ".[dev,export]"
+
+      - name: Run pytest suite (CPU)
+        env:
+          G1RL_TEST_PLATFORM: cpu
+        run: .venv/bin/pytest -v
+
+      - name: Pretrained ONNX headless smoke test
+        run: >
+          .venv/bin/python deploy/run_mujoco.py
+          --onnx pretrained/g1_walk_v102/policy.onnx
+          --xml assets/scene.xml
+          --cmd 0.6 0 0
+          --seconds 5
