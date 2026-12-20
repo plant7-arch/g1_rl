@@ -99,7 +99,7 @@ def ppo_loss(params, mb, obs_stats, priv_stats, old_log_std, cfg: PPOConfig, mir
   ent = nets.entropy(log_std).mean()
   # Actions are clipped to [-1, 1] by the env, so a mean beyond a bound gets no
   # gradient back from the surrogate: pull it back explicitly.
-  bound_loss = jnp.square(jax.nn.relu(jnp.abs(mean) - 1.0)).sum(-1).mean()
+  bound_loss = jnp.square(jax.nn.relu(jnp.abs(mean) - cfg.bound_margin)).sum(-1).mean()
   pol = jnp.asarray(train_policy, jnp.float32)
   loss = (pol * (policy_loss - cfg.entropy_coef * ent + cfg.bound_coef * bound_loss)
           + cfg.value_coef * value_loss)

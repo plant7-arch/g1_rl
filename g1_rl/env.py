@@ -162,6 +162,11 @@ class G1Env:
     small = jnp.clip(jax.random.uniform(k4, (3,), minval=-1.0, maxval=1.0) * jnp.asarray(c.small_range),
                      lo, hi)
     cmd = jnp.where(jax.random.uniform(jax.random.fold_in(k4, 1)) < c.small_prob, small, cmd)
+    k_py, k_py_v, k_py_s = jax.random.split(jax.random.fold_in(k4, 2), 3)
+    py_full = jax.random.uniform(k_py_v, (), minval=c.ang_vel_z[0], maxval=c.ang_vel_z[1])
+    py_small = jax.random.uniform(k_py_s, (), minval=-c.small_range[2], maxval=c.small_range[2])
+    py_wz = jnp.where(jax.random.uniform(jax.random.fold_in(k_py_s, 1)) < 0.5, py_small, py_full)
+    cmd = jnp.where(jax.random.uniform(k_py) < c.pure_yaw_prob, jnp.array([0.0, 0.0, py_wz]), cmd)
     cmd = jnp.where(jnp.abs(cmd) < c.deadband, 0.0, cmd)
     cmd = jnp.where(jax.random.uniform(k2) < c.zero_prob, jnp.zeros(3), cmd)
     timer = jax.random.randint(k3, (), c.resample_steps[0], c.resample_steps[1] + 1)

@@ -28,7 +28,7 @@ from g1_rl import device  # noqa: E402
 
 def main():
   p = argparse.ArgumentParser()
-  p.add_argument("--preset", default="full", choices=["full", "smoke"])
+  p.add_argument("--preset", default="full", choices=["full", "finetune", "smoke"])
   p.add_argument("--platform", default="auto", choices=["auto", "gpu", "cpu"])
   p.add_argument("--run-name", default=None, help="default: <preset>_<date-time>")
   p.add_argument("--out-dir", default="outputs/runs")

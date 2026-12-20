@@ -53,6 +53,9 @@ class CommandConfig:
   # slow turning are practised (v3 stood still for commands under ~0.2 m/s, 0.3 rad/s).
   small_prob: float = 0.15  # v1.0.1: 0.2 -> 0.15
   small_range: tuple = (0.3, 0.3, 0.4)  # |vx|, |vy| (m/s), |wz| (rad/s) for small commands
+  # (v1.0.2) Fraction of commands that are pure in-place turns (vx=vy=0, wz!=0)
+  # so turning on the spot and small yaw commands are practised directly.
+  pure_yaw_prob: float = 0.12
   resample_steps: tuple = (250, 500)  # resample every 5-10 s (at 50 Hz)
 
 
@@ -65,8 +68,8 @@ def _default_weights():
       # (v0.9.1) sharp kernels on top of the broad ones: the broad ones give a gradient from
       # far away, these make small errors (and ignoring small commands) cost reward.
       "tracking_lin_vel_fine": 0.5,  # exp(-|err|^2 / tracking_fine_sigma)
-      "tracking_ang_vel_fine": 0.5,
-      "tracking_ang_vel": 1.0,  # (v0.7: was 0.75) exp(-(wz_cmd - wz)^2 / sigma)
+      "tracking_ang_vel_fine": 0.8,
+      "tracking_ang_vel": 2.0,  # (v0.7: was 0.75) exp(-(wz_cmd - wz)^2 / sigma)
       "alive": 0.1,  # v1.0.1: 0.25 -> 0.10 (reduce free standing reward)
       # gait shaping (uses the gait clock the policy observes)
       "feet_phase": 1.0,  # swing-foot height follows the clock
@@ -103,7 +106,7 @@ def _default_pose_weights():
       "hip_pitch": 0.01, "knee": 0.01, "ankle_pitch": 0.05,
       "hip_roll": 1.0, "hip_yaw": 1.0, "ankle_roll": 0.5,
       "waist_yaw": 1.0, "waist_roll": 2.0, "waist_pitch": 2.0,
-      "shoulder_pitch": 0.2, "shoulder_roll": 1.0, "shoulder_yaw": 0.5,  # v0.8: 0.1 -> 0.2
+      "shoulder_pitch": 0.8, "shoulder_roll": 1.0, "shoulder_yaw": 0.5,  # v0.8: 0.1 -> 0.2
       "elbow": 0.2, "wrist": 1.0,
   }
 
@@ -228,7 +231,8 @@ class PPOConfig:
   # v1.0: 0.5 -> 1.0. g1_walk_v4 kept 17 % of its outputs at +-1, but that came mostly from
   # its action std running away (fixed in v0.9.1); 2.0 drove saturation to 1 % in the CPU
   # fine-tune while tracking fell, so v1.0 takes the middle value.
-  bound_coef: float = 0.5  # v1.0.1: 1.0 -> 0.5
+  bound_coef: float = 1.0
+  bound_margin: float = 0.90  # pull |mean| back before the +-1 clip (eval checks >= 0.999)  # v1.0.1: 1.0 -> 0.5
   # (v0.8) Mirror loss: |mu(mirror(obs)) - mirror(mu(obs))|^2 (see symmetry.py). 0 = off.
   symmetry_coef: float = 0.5  # v1.0.1: 1.0 -> 0.5
   # domain-randomisation curriculum (level 0 = nominal robot, 1 = full ranges)
@@ -262,8 +266,21 @@ class PPOConfig:
 
 
 PRESETS = {
-    # Full overnight run on Kaggle 2xT4 (~5.5-6 h for 250M steps).
+    # Full overnight run on Kaggle 2xT4 (~6.5 h for 350M steps).
     "full": PPOConfig(),
+    # Warm-start fine-tune (~2 h for 100M steps on 2xT4): stays at full DR, tightens yaw
+    # tracking and pulls saturated arm/wrist actions back inside [-bound_margin, +bound_margin].
+    "finetune": PPOConfig(
+        total_env_steps=100e6,
+        entropy_coef=0.001,
+        bound_coef=1.5,
+        bound_margin=0.90,
+        dr_level_start=1.0,
+        critic_warmup_iters=20,
+        warm_start_std=0.25,
+        warm_start_lr=1e-4,
+        collapse_check_iter=0,
+    ),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
                        log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
