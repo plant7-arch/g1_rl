@@ -22,7 +22,7 @@
 
 </div>
 
-<img width="720" height="405" alt="Code_Generated_Image(2)" src="https://github.com/user-attachments/assets/5270ded5-033d-4aa3-bcc6-08d2dd743c61" />
+<img width="720" height="405" alt="Code_Generated_Image(3)" src="https://github.com/user-attachments/assets/d867687a-e872-49ec-ab67-284d432430f9" />
 
 
 A from-scratch reinforcement learning pipeline that teaches the Unitree G1 humanoid
