@@ -1,7 +1,7 @@
 <div align="center">
 
 <h1>
-  <img src="assets/logo.svg" height="42" align="absmiddle" alt="g1_rl logo" />
+  <img src="assets/logo.png" height="48" align="absmiddle" alt="g1_rl logo" />
   &nbsp;g1_rl
 </h1>
 
