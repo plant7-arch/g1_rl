@@ -173,7 +173,8 @@ def test_bound_and_symmetry_losses():
   net[-1]["b"] = jnp.array([2.0, -1.5, 0.5])  # mean = (2, -1.5, 0.5) everywhere
   p2 = {**params, "policy": {**params["policy"], "net": net}}
   _, aux = ppo.ppo_loss(p2, mb, stats, stats, old_ls, cfg)
-  assert float(aux["loss/bound"]) == pytest.approx(1.0 + 0.25, rel=1e-5)
+  expected_bound = (2.0 - cfg.bound_margin) ** 2 + (1.5 - cfg.bound_margin) ** 2
+  assert float(aux["loss/bound"]) == pytest.approx(expected_bound, rel=1e-5)
   assert float(aux["policy/saturated"]) == pytest.approx(2 / 3, rel=1e-5)
   # Gradient of the bound loss pulls the out-of-range means back inside.
   g = jax.grad(lambda p: ppo.ppo_loss(p, mb, stats, stats, old_ls,
