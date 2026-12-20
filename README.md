@@ -22,6 +22,9 @@
 
 </div>
 
+<img width="720" height="405" alt="Code_Generated_Image(2)" src="https://github.com/user-attachments/assets/5270ded5-033d-4aa3-bcc6-08d2dd743c61" />
+
+
 A from-scratch reinforcement learning pipeline that teaches the Unitree G1 humanoid
 (29 actuated joints, model from [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1))
 to walk to velocity commands on flat ground.
