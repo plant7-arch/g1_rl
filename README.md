@@ -20,7 +20,7 @@
 </p>
 
 <div align="center">
-  <img width="720" height="405" alt="Unitree G1 walking demo" src="https://github.com/user-attachments/assets/a2d5fc0c-2310-4c0a-bb87-ca9c2a4dc505" />
+  <img width="720" height="405" alt="Unitree G1 walking demo" src="assets/demo.webp" />
 </div>
 
 <br />
