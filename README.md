@@ -3,45 +3,42 @@
   &nbsp;Unitree G1 RL
 </h1>
 
-<h3 align="center">End-to-End GPU Reinforcement Learning for Unitree G1 Locomotion</h3>
+<h3 align="center">GPU reinforcement learning for Unitree G1 locomotion</h3>
 
 <p align="center">
-  <a href="#results-v102--13--13-readiness-checks"><img src="https://img.shields.io/badge/Readiness-13%2F13_Passed-22c55e?style=flat&logo=checkmarx&logoColor=white" alt="Readiness 13/13" /></a>
+  <a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-c724c4?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
+  <a href="#results-v102"><img src="https://img.shields.io/badge/Readiness-13%2F13_Passed-22c55e?style=flat&logo=checkmarx&logoColor=white" alt="Readiness 13/13" /></a>
   <a href="pretrained/g1_walk_v102/"><img src="https://img.shields.io/badge/Pretrained-ONNX_%2B_NPZ-005CED?style=flat&logo=onnx&logoColor=white" alt="Pretrained ONNX + NPZ" /></a>
   <a href="notebooks/kaggle_overnight.ipynb"><img src="https://img.shields.io/badge/Train-Kaggle_2xT4-20BEFF?style=flat&logo=kaggle&logoColor=white" alt="Kaggle 2xT4" /></a>
   <a href="https://mujoco.readthedocs.io/en/stable/mjx.html"><img src="https://img.shields.io/badge/Physics-MuJoCo_MJX-E65100?style=flat&logo=google&logoColor=white" alt="MuJoCo MJX" /></a>
-  <a href="g1_rl/ppo.py"><img src="https://img.shields.io/badge/PPO-Pure_JAX-8B5CF6?style=flat&logo=python&logoColor=white" alt="Pure JAX PPO" /></a>
 </p>
 
 <p align="center">
+  <a href="g1_rl/ppo.py"><img src="https://img.shields.io/badge/PPO-Pure_JAX-8B5CF6?style=flat&logo=python&logoColor=white" alt="Pure JAX PPO" /></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.10+" /></a>
   <a href="https://github.com/plant7-arch/g1_rl/releases/tag/v1.0.2"><img src="https://img.shields.io/badge/Version-v1.0.2-1f2937?style=flat&logo=github&logoColor=white" alt="Version v1.0.2" /></a>
   <a href="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml"><img src="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-c724c4?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
 </p>
 
 <div align="center">
-  <a href="https://plant7-arch.github.io/g1_rl/" />
-    <img width="720" height="404" alt="Unitree G1 walking demo" src="assets/demo.webp" />
+  <a href="https://plant7-arch.github.io/g1_rl/">
+    <img width="720" height="404" alt="Unitree G1 robustness demo (push recovery, 9° slope, 12 kg payload)" src="assets/demo.webp" />
   </a>
 </div>
 
 <p align="center">
-  <em>Push recovery, 9° slope, and 12 kg payload — <a href="https://plant7-arch.github.io/g1_rl/">try the live interactive demo in your browser</a>.</em>
+  <em>Push recovery, 9° slope, and 12 kg payload. <a href="https://plant7-arch.github.io/g1_rl/">Try the interactive demo in your browser.</a></em>
 </p>
 
 <br />
 
-A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Unitree G1** humanoid ([MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)) to track velocity commands across 8,192 parallel MuJoCo MJX environments on GPU, with full sim-to-sim verification and standalone ONNX export.
+This repo trains walking policies for the 29-DOF Unitree G1 humanoid (using the [MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1) model) in MuJoCo MJX. It simulates 8,192 robots in parallel on GPU with per-episode domain randomisation, trains with a custom PPO implementation in plain JAX (no Flax, Optax, or Brax), and exports a standalone `policy.onnx` plus `.npz` weights that run on CPU MuJoCo or in the browser without JAX.
 
-### Why `g1_rl`?
+Unlike `unitree_rl_gym` or `mujoco_playground`, everything trains on free Kaggle 2× T4 GPUs with no Isaac Lab setup. The repo also includes a 13-check readiness suite covering push recovery, slopes, IMU drift, out-of-distribution stress tests, and full-mesh CPU sim-to-sim verification.
 
-- **No Isaac Lab or heavy RL stack** — unlike `unitree_rl_gym` or `mujoco_playground`, training uses custom pure-JAX PPO (no Flax, Optax, or Brax) on free **Kaggle 2× T4** GPUs with per-episode domain randomisation.
-- **Verified, not just trained** — ships with a 13-check readiness suite (push recovery, slopes, IMU drift, OOD stress tests) and full-mesh CPU sim-to-sim verification.
-- **Drop-in deployment** — self-contained `policy.onnx` and portable `.npz` weights run on CPU MuJoCo (or in the browser via WASM) with zero JAX dependency.
-## Results (`v1.0.2` — 13 / 13 Readiness Checks)
+## Results (`v1.0.2`)
 
-Fine-tuned for 100.1M env steps (509 iterations, 2.11 h on Kaggle 2× T4) from `v1.0.1` (`g1_walk_v101`, 350M steps from scratch). Full version progression (`v0.8 → v1.0.2`) is in [docs/training_log.md](docs/training_log.md).
+Fine-tuned for 100.1M env steps (509 iterations, 2.11 h on Kaggle 2× T4) from `v1.0.1` (`g1_walk_v101`, 350M steps from scratch). The full progression from `v0.8` to `v1.0.2` is in [docs/training_log.md](docs/training_log.md).
 
 | Readiness check / metric | `v1.0.0` | `v1.0.1` | `v1.0.2` | Target |
 |---|---|---|---|---|
@@ -58,17 +55,17 @@ Fine-tuned for 100.1M env steps (509 iterations, 2.11 h on Kaggle 2× T4) from `
 | IMU ±3° off: stand drift (m/s) | 2.00 | 0.08 | **0.07** | ≤ 0.15 |
 | Standalone `run_mujoco.py` (10 s @ 0.5 m/s) | 0.00 m | 4.98 m | **5.10 m** (0 falls) | 5.00 m |
 
-OOD stress tests (`v1.0.2`, walking 0.5 m/s): 100% survival at 12 kg payload, friction 0.2–1.5, `kp` ×0.7–1.5, `kd` ×0.5–2.0, ±6 cm CoM offset, and 3-step latency; Cost of Transport `0.87`, stance-foot slip `0.15 m/s`.
+OOD stress tests (`v1.0.2`, walking at 0.5 m/s): 100% survival at 12 kg payload, friction 0.2–1.5, `kp` ×0.7–1.5, `kd` ×0.5–2.0, ±6 cm CoM offset, and 3-step latency. Cost of Transport is `0.87` and stance-foot slip is `0.15 m/s`.
 
 ## Quick start
 
-### 1. Try in your browser (no install)
+### 1. Try it in your browser
 
 <a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-c724c4?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
 
-Steer the pretrained `v1.0.2` policy and apply lateral pushes in real time—runs locally in your browser via `mujoco-js` + `onnxruntime-web`.
+Steer the pretrained `v1.0.2` policy and apply lateral pushes in real time. Everything runs locally in your browser using `mujoco-js` and `onnxruntime-web`, with no install required.
 
-### 2. Run the pretrained `v1.0.2` policy locally (CPU, no JAX needed)
+### 2. Run the pretrained policy locally (CPU, no JAX)
 
 ```bash
 git clone https://github.com/plant7-arch/g1_rl.git && cd g1_rl
@@ -84,9 +81,9 @@ python deploy/run_mujoco.py \
   --viewer
 ```
 
-*(Prefer `pip`? Replace `uv pip install` with `pip install`.)*
+If you prefer `pip`, replace `uv pip install` with `pip install`.
 
-Viewer keys: `Up`/`Down` forward speed, `Left`/`Right` turn rate, `,`/`.` sideways speed, `Space` stop, `P` push sideways, `R` reset, and `Tab`/`Shift+Tab` to toggle the left/right sidebars (hidden by default).
+Viewer keys: `Up`/`Down` forward speed, `Left`/`Right` turn rate, `,`/`.` sideways speed, `Space` stop, `P` push sideways, `R` reset, and `Tab`/`Shift+Tab` to toggle the sidebars (hidden by default).
 
 ### 3. Full install (training, evaluation, tests)
 
@@ -99,23 +96,23 @@ python scripts/train.py --preset smoke      # < 5 min sanity run
 python -m pytest -q                         # 67 CPU unit + integration tests
 ```
 
-Use `--platform cpu` on any script to force CPU.
+Pass `--platform cpu` to any script to force CPU execution.
 
 ### 4. Train on Kaggle (2× T4 GPU, Internet on)
 
-Open [`notebooks/kaggle_overnight.ipynb`](notebooks/kaggle_overnight.ipynb) (full overnight run) or [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) (interactive phase checks) and click **Run All**.
+Open [`notebooks/kaggle_overnight.ipynb`](notebooks/kaggle_overnight.ipynb) for a full overnight run, or [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) for interactive phase checks, and click **Run All**.
 
 ## Documentation
 
-- **[Architecture & Pipeline (`docs/architecture.md`)](docs/architecture.md)** — Environment, 22-term reward design, domain randomisation, custom JAX PPO, evaluation suite, ONNX export, and MJX design notes.
-- **[Training Log & Lessons (`docs/training_log.md`)](docs/training_log.md)** — Iterative improvements from `v0.8` through `v1.0.2` (collapse recovery, symmetry/bound losses, OOD robustness).
+- [`docs/architecture.md`](docs/architecture.md): environment setup, 22-term reward design, domain randomisation, custom JAX PPO, evaluation suite, ONNX export, and MJX notes.
+- [`docs/training_log.md`](docs/training_log.md): run history from `v0.8` to `v1.0.2`, covering collapse recovery, symmetry and bound losses, and OOD robustness.
 
 ## Project layout
 
 ```text
 assets/                  MuJoCo Menagerie unitree_g1 (scene_mjx.xml = training, scene.xml = full mesh)
 deploy/run_mujoco.py     Standalone ONNX runner (numpy + mujoco + onnxruntime only)
-docs/                    Detailed architecture notes and v0.8–v1.0.2 training log
+docs/                    Architecture notes and v0.8–v1.0.2 training log
 g1_rl/                   Core library: MJX env, rewards, DR, pure-JAX PPO, trainer, eval, sim2sim, ONNX export
 notebooks/               Kaggle 2× T4 notebooks (interactive checks + overnight training)
 pretrained/g1_walk_v102/ Shipped 13/13 policy (policy.onnx, policy_final.npz, policy_final.json)
@@ -124,6 +121,6 @@ tests/                   Pytest suite (runs on GPU or CPU with buffer-donation e
 web/                     Interactive browser demo (mujoco-js + onnxruntime-web + Three.js)
 ```
 
-## Credits
+## Credits and license
 
-Unitree G1 MJCF/mesh model from [Google DeepMind MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1) (see [`assets/LICENSE`](assets/LICENSE)).
+Released under the [MIT License](LICENSE). The Unitree G1 MJCF/mesh model is from [Google DeepMind MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1) (see [`assets/LICENSE`](assets/LICENSE)).
