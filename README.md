@@ -30,7 +30,13 @@ A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Uni
 - **Simulation:** MuJoCo **MJX** runs 8,192 robots in parallel on GPU with per-episode domain randomisation.
 - **Learning:** **Custom PPO** written in plain JAX (no Flax, Optax, or Brax); training stays entirely on device.
 - **Deployment:** Self-contained `policy.onnx` + portable `.npz` weights that run on CPU MuJoCo with zero JAX dependency.
+  
+### Why `g1_rl`?
 
+- **No Isaac Lab or heavy RL stack** — unlike `unitree_rl_gym` or `mujoco_playground`, training is pure JAX PPO (no Flax, Optax, or Brax) on free **Kaggle 2× T4** GPUs.
+- **Verified, not just trained** — ships with a 13-check readiness suite (push recovery, slopes, IMU drift, OOD stress tests) and full-mesh CPU sim-to-sim verification.
+- **Drop-in deployment** — standalone `policy.onnx` runs on CPU MuJoCo with zero JAX dependency.
+  
 ## Results (`v1.0.2` — 13 / 13 Readiness Checks)
 
 Fine-tuned for 100.1M env steps (509 iterations, 2.11 h on Kaggle 2× T4) from `v1.0.1` (`g1_walk_v101`, 350M steps from scratch). Full version progression (`v0.8 → v1.0.2`) is in [docs/training_log.md](docs/training_log.md).
