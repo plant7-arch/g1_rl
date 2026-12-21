@@ -17,6 +17,7 @@
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.10+" /></a>
   <a href="https://github.com/plant7-arch/g1_rl/releases/tag/v1.0.2"><img src="https://img.shields.io/badge/Version-v1.0.2-1f2937?style=flat&logo=github&logoColor=white" alt="Version v1.0.2" /></a>
   <a href="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml"><img src="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-10b981?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
 </p>
 
 <div align="center">

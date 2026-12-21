@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Unitree G1 RL — Interactive Simulator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+  <style>
+    :root {
+      --bg-panel: #141415;
+      --bg-raised: #232325;
+      --bg-hover: #2c2c2f;
+      --hairline: rgba(237, 237, 237, 0.08);
+      --hairline-strong: rgba(237, 237, 237, 0.16);
+      --text-primary: #ededed;
+      --text-secondary: #a1a1a6;
+      --text-muted: #85858b;
+      --live: #4cc38a;
+      --loading: #d9a043;
+      --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+      --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+      --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; }
+
+    body {
+      overflow: hidden;
+      background: #264059;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 18px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    #hud {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      width: 240px;
+      padding: 12px;
+      background: rgba(20, 20, 21, 0.94);
+      border: 1px solid var(--hairline);
+      border-radius: 0;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      z-index: 10;
+    }
+
+    .head {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .head-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    h1 {
+      font-size: 14px;
+      line-height: 18px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .version {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-muted);
+      text-decoration: none;
+      transition: color 120ms var(--ease);
+    }
+    .version:hover { color: var(--text-primary); }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 0;
+      background: var(--loading);
+      flex-shrink: 0;
+      transition: background-color 160ms var(--ease);
+    }
+    .dot[data-live="true"] { background: var(--live); }
+
+    .divider {
+      height: 1px;
+      background: var(--hairline);
+    }
+
+    .controls {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .label-name {
+      font-size: 12px;
+      line-height: 16px;
+      font-weight: 400;
+      color: var(--text-secondary);
+    }
+
+    .readout {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      line-height: 16px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+    }
+
+    .unit {
+      color: var(--text-muted);
+      margin-left: 4px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 16px;
+      background: transparent;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 2px;
+      background: var(--bg-raised);
+      border-radius: 0;
+    }
+    input[type="range"]::-moz-range-track {
+      height: 2px;
+      background: var(--bg-raised);
+      border-radius: 0;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 8px;
+      height: 12px;
+      margin-top: -5px;
+      border-radius: 0;
+      background: var(--text-primary);
+      border: 1px solid var(--bg-panel);
+      transition: transform 120ms var(--ease);
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 8px;
+      height: 12px;
+      border-radius: 0;
+      background: var(--text-primary);
+      border: 1px solid var(--bg-panel);
+      transition: transform 120ms var(--ease);
+    }
+    input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
+    input[type="range"]:focus-visible {
+      outline: 2px solid var(--text-primary);
+      outline-offset: 2px;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    button {
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 0;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: pointer;
+      transition: background-color 120ms var(--ease), border-color 120ms var(--ease), transform 120ms var(--ease);
+    }
+    button:active { transform: scale(0.98); }
+    button:focus-visible {
+      outline: 2px solid var(--text-primary);
+      outline-offset: 2px;
+    }
+
+    .btn-primary {
+      grid-column: 1 / -1;
+      background: var(--text-primary);
+      color: var(--bg-panel);
+      border: 1px solid var(--text-primary);
+    }
+    .btn-primary:hover { background: #ffffff; }
+    .btn-primary kbd {
+      background: rgba(20, 20, 21, 0.12);
+      border-color: rgba(20, 20, 21, 0.18);
+      color: var(--bg-panel);
+    }
+
+    .btn-secondary {
+      background: var(--bg-raised);
+      color: var(--text-primary);
+      border: 1px solid var(--hairline);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .btn-secondary:hover {
+      background: var(--bg-hover);
+      border-color: var(--hairline-strong);
+    }
+
+    kbd {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      line-height: 14px;
+      font-weight: 500;
+      padding: 2px 4px;
+      border-radius: 0;
+      background: var(--bg-panel);
+      border: 1px solid var(--hairline-strong);
+      color: var(--text-secondary);
+    }
+
+    .keys {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--text-muted);
+    }
+
+    .key-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    @media (max-width: 640px) {
+      #hud {
+        top: auto;
+        bottom: 12px;
+        left: 12px;
+        right: 12px;
+        width: auto;
+      }
+      .keys { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <aside id="hud" aria-label="Robot controls">
+    <div class="head">
+      <div class="head-top">
+        <h1>Unitree G1 RL</h1>
+        <a class="version" href="https://github.com/plant7-arch/g1_rl" target="_blank" rel="noopener">v1.0.2</a>
+      </div>
+      <div class="status-row">
+        <span class="dot" id="status-dot" data-live="false"></span>
+        <span id="status">Initializing…</span>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="controls">
+      <label>
+        <div class="row">
+          <span class="label-name">Forward</span>
+          <span class="readout"><span id="vx-val">0.50</span><span class="unit">m/s</span></span>
+        </div>
+        <input id="vx" type="range" min="-0.5" max="1.0" step="0.05" value="0.5" />
+      </label>
+
+      <label>
+        <div class="row">
+          <span class="label-name">Lateral</span>
+          <span class="readout"><span id="vy-val">0.00</span><span class="unit">m/s</span></span>
+        </div>
+        <input id="vy" type="range" min="-0.5" max="0.5" step="0.05" value="0.0" />
+      </label>
+
+      <label>
+        <div class="row">
+          <span class="label-name">Yaw</span>
+          <span class="readout"><span id="wz-val">0.00</span><span class="unit">rad/s</span></span>
+        </div>
+        <input id="wz" type="range" min="-1.0" max="1.0" step="0.05" value="0.0" />
+      </label>
+    </div>
+
+    <div class="actions">
+      <button id="btn-push" class="btn-primary" type="button">
+        <span>Push</span>
+        <kbd>P</kbd>
+      </button>
+      <button id="btn-stop" class="btn-secondary" type="button">
+        <span>Stop</span>
+        <kbd>Space</kbd>
+      </button>
+      <button id="btn-reset" class="btn-secondary" type="button">
+        <span>Reset</span>
+        <kbd>R</kbd>
+      </button>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="keys">
+      <span class="key-item"><kbd>WASD</kbd> steer</span>
+      <span class="key-item"><kbd>QE</kbd> strafe</span>
+    </div>
+  </aside>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const dotEl = document.getElementById("status-dot");
+    new MutationObserver(() => {
+      dotEl.dataset.live = statusEl.textContent.startsWith("Running") ? "true" : "false";
+    }).observe(statusEl, { childList: true, characterData: true, subtree: true });
+  </script>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>
