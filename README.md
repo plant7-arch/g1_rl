@@ -20,7 +20,7 @@
 </p>
 
 <div align="center">
-  <img width="720" height="405" alt="Unitree G1 walking demo" src="assets/demo.webp" />
+  <img width="720" height="404" alt="Unitree G1 walking demo" src="assets/demo.webp" />
 </div>
 
 <br />
