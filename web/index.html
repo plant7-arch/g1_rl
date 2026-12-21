@@ -4,6 +4,20 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Unitree G1 RL — Interactive Simulator</title>
+  <meta name="description" content="Steer a Unitree G1 humanoid in your browser. Pretrained v1.0.2 policy (13/13 readiness checks) running locally via MuJoCo WASM + ONNX Runtime Web." />
+
+  <!-- Open Graph (Reddit, LinkedIn, Discord, Slack) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://plant7-arch.github.io/g1_rl/" />
+  <meta property="og:title" content="Unitree G1 RL — Live Browser Simulator" />
+  <meta property="og:description" content="Steer and push a 29-DOF Unitree G1 humanoid in real time with zero install. Pure JAX PPO · MuJoCo MJX · ONNX Runtime Web." />
+  <meta property="og:image" content="https://repository-images.githubusercontent.com/1420916172/be525fe1-90f5-4427-8579-d7f559f29d77" />
+
+  <!-- X / Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Unitree G1 RL — Live Browser Simulator" />
+  <meta name="twitter:description" content="Steer and push a 29-DOF Unitree G1 humanoid in real time with zero install. Pure JAX PPO · MuJoCo MJX · ONNX Runtime Web." />
+  <meta name="twitter:image" content="https://repository-images.githubusercontent.com/1420916172/be525fe1-90f5-4427-8579-d7f559f29d77" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet" />
@@ -269,6 +283,30 @@
       gap: 4px;
     }
 
+    .repo-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      background: var(--bg-raised);
+      border: 1px solid var(--hairline);
+      color: var(--text-primary);
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 500;
+      transition: background-color 120ms var(--ease), border-color 120ms var(--ease);
+    }
+
+    .repo-link:hover {
+      background: var(--bg-hover);
+      border-color: var(--hairline-strong);
+    }
+
+    .repo-link span:last-child {
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
     @media (max-width: 640px) {
       #hud {
         top: auto;
@@ -343,6 +381,10 @@
       <span class="key-item"><kbd>WASD</kbd> steer</span>
       <span class="key-item"><kbd>QE</kbd> strafe</span>
     </div>
+    <a class="repo-link" href="https://github.com/plant7-arch/g1_rl" target="_blank" rel="noopener">
+      <span>Star on GitHub</span>
+      <span>↗</span>
+    </a>
   </aside>
 
   <script>
