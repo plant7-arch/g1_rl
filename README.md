@@ -85,6 +85,8 @@ python deploy/run_mujoco.py \
 
 *(Prefer `pip`? Replace `uv pip install` with `pip install`.)*
 
+Viewer keys: `Up`/`Down` forward speed, `Left`/`Right` turn rate, `,`/`.` sideways speed, `Space` stop, `P` push sideways, `R` reset, and `Tab`/`Shift+Tab` to toggle the left/right sidebars (hidden by default).
+
 ### 3. Full install (training, evaluation, tests)
 
 ```bash
