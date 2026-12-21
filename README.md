@@ -17,7 +17,7 @@
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat&logo=python&logoColor=white" alt="Python 3.10+" /></a>
   <a href="https://github.com/plant7-arch/g1_rl/releases/tag/v1.0.2"><img src="https://img.shields.io/badge/Version-v1.0.2-1f2937?style=flat&logo=github&logoColor=white" alt="Version v1.0.2" /></a>
   <a href="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml"><img src="https://github.com/plant7-arch/g1_rl/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-10b981?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
+  <a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-c724c4?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
 </p>
 
 <div align="center">
@@ -61,7 +61,13 @@ OOD stress tests (`v1.0.2`, walking 0.5 m/s): 100% survival at 12 kg payload, fr
 
 ## Quick start
 
-### 1. Run the pretrained `v1.0.2` policy locally (CPU, no JAX needed)
+### 1. Try in your browser (no install)
+
+<a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-c724c4?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
+
+Steer the pretrained `v1.0.2` policy and apply lateral pushes in real time—runs locally in your browser via `mujoco-js` + `onnxruntime-web`.
+
+### 2. Run the pretrained `v1.0.2` policy locally (CPU, no JAX needed)
 
 ```bash
 # With uv (recommended)
@@ -77,7 +83,7 @@ python deploy/run_mujoco.py \
 
 *(Prefer `pip`? Replace `uv pip install` with `pip install`.)*
 
-### 2. Full install (training, evaluation, tests)
+### 3. Full install (training, evaluation, tests)
 
 ```bash
 uv venv && source .venv/bin/activate
@@ -90,7 +96,7 @@ python -m pytest -q                         # 67 CPU unit + integration tests
 
 Use `--platform cpu` on any script to force CPU.
 
-### 3. Train on Kaggle (2× T4 GPU, Internet on)
+### 4. Train on Kaggle (2× T4 GPU, Internet on)
 
 Open [`notebooks/kaggle_overnight.ipynb`](notebooks/kaggle_overnight.ipynb) (full overnight run) or [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) (interactive phase checks) and click **Run All**.
 
