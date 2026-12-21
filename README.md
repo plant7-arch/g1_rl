@@ -70,6 +70,8 @@ Steer the pretrained `v1.0.2` policy and apply lateral pushes in real time—run
 ### 2. Run the pretrained `v1.0.2` policy locally (CPU, no JAX needed)
 
 ```bash
+git clone https://github.com/plant7-arch/g1_rl.git && cd g1_rl
+
 # With uv (recommended)
 uv venv && source .venv/bin/activate
 uv pip install numpy mujoco onnxruntime
