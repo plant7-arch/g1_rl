@@ -32,18 +32,13 @@
 
 <br />
 
-A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Unitree G1** humanoid ([MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)) to track velocity commands on flat ground and slopes, with full sim-to-sim verification and standalone ONNX export.
+A from-scratch GPU reinforcement learning pipeline that teaches the 29-DOF **Unitree G1** humanoid ([MuJoCo Menagerie](https://github.com/google-deepmind/mujoco_menagerie/tree/main/unitree_g1)) to track velocity commands across 8,192 parallel MuJoCo MJX environments on GPU, with full sim-to-sim verification and standalone ONNX export.
 
-- **Simulation:** MuJoCo **MJX** runs 8,192 robots in parallel on GPU with per-episode domain randomisation.
-- **Learning:** **Custom PPO** written in plain JAX (no Flax, Optax, or Brax); training stays entirely on device.
-- **Deployment:** Self-contained `policy.onnx` + portable `.npz` weights that run on CPU MuJoCo with zero JAX dependency.
-  
 ### Why `g1_rl`?
 
-- **No Isaac Lab or heavy RL stack** — unlike `unitree_rl_gym` or `mujoco_playground`, training is pure JAX PPO (no Flax, Optax, or Brax) on free **Kaggle 2× T4** GPUs.
+- **No Isaac Lab or heavy RL stack** — unlike `unitree_rl_gym` or `mujoco_playground`, training uses custom pure-JAX PPO (no Flax, Optax, or Brax) on free **Kaggle 2× T4** GPUs with per-episode domain randomisation.
 - **Verified, not just trained** — ships with a 13-check readiness suite (push recovery, slopes, IMU drift, OOD stress tests) and full-mesh CPU sim-to-sim verification.
-- **Drop-in deployment** — standalone `policy.onnx` runs on CPU MuJoCo with zero JAX dependency.
-  
+- **Drop-in deployment** — self-contained `policy.onnx` and portable `.npz` weights run on CPU MuJoCo (or in the browser via WASM) with zero JAX dependency.
 ## Results (`v1.0.2` — 13 / 13 Readiness Checks)
 
 Fine-tuned for 100.1M env steps (509 iterations, 2.11 h on Kaggle 2× T4) from `v1.0.1` (`g1_walk_v101`, 350M steps from scratch). Full version progression (`v0.8 → v1.0.2`) is in [docs/training_log.md](docs/training_log.md).
@@ -126,6 +121,7 @@ notebooks/               Kaggle 2× T4 notebooks (interactive checks + overnight
 pretrained/g1_walk_v102/ Shipped 13/13 policy (policy.onnx, policy_final.npz, policy_final.json)
 scripts/                 CLI entrypoints (train, evaluate, export, play, benchmark, plot_metrics)
 tests/                   Pytest suite (runs on GPU or CPU with buffer-donation emulation)
+web/                     Interactive browser demo (mujoco-js + onnxruntime-web + Three.js)
 ```
 
 ## Credits
