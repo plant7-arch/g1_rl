@@ -18,7 +18,11 @@ import argparse
 import json
 import math
 import os
+import sys
 import time
+
+if sys.platform == "linux" and os.environ.get("XDG_SESSION_TYPE") == "wayland":
+  os.environ["XDG_SESSION_TYPE"] = "x11"
 
 import mujoco
 import numpy as np
@@ -183,7 +187,9 @@ def main():
       return
     print("command vx {:+.1f} vy {:+.1f} wz {:+.1f}".format(*sim.command), flush=True)
 
-  with mujoco.viewer.launch_passive(sim.m, sim.d, key_callback=on_key) as v:
+  with mujoco.viewer.launch_passive(
+      sim.m, sim.d, key_callback=on_key, show_left_ui=False, show_right_ui=False
+  ) as v:
     v.cam.type, v.cam.trackbodyid, v.cam.distance = mujoco.mjtCamera.mjCAMERA_TRACKING, sim.m.body("pelvis").id, 3.0
     while v.is_running():
       t0 = time.time()
