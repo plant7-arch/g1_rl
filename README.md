@@ -21,8 +21,14 @@
 </p>
 
 <div align="center">
-  <img width="720" height="404" alt="Unitree G1 walking demo" src="assets/demo.webp" />
+  <a href="https://plant7-arch.github.io/g1_rl/" />
+    <img width="720" height="404" alt="Unitree G1 walking demo" src="assets/demo.webp" />
+  </a>
 </div>
+
+<p align="center">
+  <em>Push recovery, 9° slope, and 12 kg payload — <a href="https://plant7-arch.github.io/g1_rl/">try the live interactive demo in your browser</a>.</em>
+</p>
 
 <br />
 
