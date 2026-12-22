@@ -83,14 +83,6 @@ python deploy/run_mujoco.py \
 
 If you prefer `pip`, replace `uv pip install` with `pip install`.
 
-Viewer controls (also printed in the terminal on launch, with an interactive on-screen HUD):
-
-- **Move:** `W`/`S` or `Up`/`Down` forward speed, `A`/`D` or `Left`/`Right` yaw rate, `Q`/`E` or `,`/`.` lateral strafe, `Space` stop
-- **Environment & pushes:** `P` random 360° push, `G` cycle slope (`0°` / `+9°` / `-9°`), `[`/`]` adjust slope (`-9°` to `+9°`), `B` toggle `+12 kg` payload, `-`/`=` adjust payload (`0`–`12 kg`)
-- **Demo presets:** `1` Push walk, `2` 9° slope, `3` +12 kg load, `4` Sprint + yaw
-- **Mouse / touchpad:** left-click viewport for 3D push from any angle, left-drag orbit, `Shift` + left-drag (or right-drag) pan, scroll zoom, `Ctrl` + left-drag to pull body, `Ctrl` + `Shift` + left-drag to rotate body
-- **Viewer:** `H` or `Tab` toggle HUD, `R` reset, `Esc` or `Ctrl+C` quit
-
 ### 3. Full install (training, evaluation, tests)
 
 ```bash
