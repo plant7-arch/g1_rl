@@ -59,19 +59,24 @@ OOD stress tests (`v1.0.2`, walking at 0.5 m/s): 100% survival at 12 kg payload,
 
 ## Quick start
 
-### 1. Try it in your browser
+### Try it in your browser
 
 <a href="https://plant7-arch.github.io/g1_rl/"><img src="https://img.shields.io/badge/Live_Demo-Try_in_Browser-c724c4?style=flat&logo=googlechrome&logoColor=white" alt="Live Demo" /></a>
 
 Steer the pretrained `v1.0.2` policy in real time, switch between 4 demo presets, tilt the ground (`-9°` to `+9°`), add up to `+12 kg` of torso payload, and click anywhere in the 3D scene (or press `P`) to apply 3D pushes. Everything runs locally in your browser using `mujoco-js` and `onnxruntime-web`, with no install required.
 
-### 2. Run the pretrained policy locally (CPU, no JAX)
+## Installation
+
+First [install `uv`](https://docs.astral.sh/uv/getting-started/installation/) if you don't have it yet (Python 3.10+):
 
 ```bash
-git clone https://github.com/plant7-arch/g1_rl.git && cd g1_rl
-
-# With uv (recommended)
+git clone [https://github.com/plant7-arch/g1_rl.git](https://github.com/plant7-arch/g1_rl.git) && cd g1_rl
 uv venv && source .venv/bin/activate
+```
+
+### Run the pretrained policy locally (CPU, no JAX)
+
+```bash
 uv pip install numpy mujoco onnxruntime
 
 # Interactive full-mesh MuJoCo viewer
@@ -83,10 +88,9 @@ python deploy/run_mujoco.py \
 
 If you prefer `pip`, replace `uv pip install` with `pip install`.
 
-### 3. Full install (training, evaluation, tests)
+### Full install (training, evaluation, tests)
 
 ```bash
-uv venv && source .venv/bin/activate
 uv pip install -e ".[gpu,viz,export,dev]"   # drop `gpu` on CPU-only machines
 
 python scripts/check_setup.py
@@ -96,7 +100,7 @@ python -m pytest -q                         # 67 CPU unit + integration tests
 
 Pass `--platform cpu` to any script to force CPU execution.
 
-### 4. Train on Kaggle (2× T4 GPU, Internet on)
+### Train on Kaggle (2× T4 GPU, Internet on)
 
 Open [`notebooks/kaggle_overnight.ipynb`](notebooks/kaggle_overnight.ipynb) for a full overnight run, or [`notebooks/kaggle_train.ipynb`](notebooks/kaggle_train.ipynb) for interactive phase checks, and click **Run All**.
 
