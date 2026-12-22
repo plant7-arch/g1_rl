@@ -97,6 +97,34 @@ function makePushArrow() {
   return group;
 }
 
+function makePerturbVisuals() {
+  const boxGeo = new THREE.BoxGeometry(0.24, 0.24, 0.28);
+  const box = new THREE.Group();
+  const fill = new THREE.Mesh(
+    boxGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0xf23838,
+      transparent: true,
+      opacity: 0.16,
+      depthWrite: false,
+    })
+  );
+  const wire = new THREE.LineSegments(
+    new THREE.EdgesGeometry(boxGeo),
+    new THREE.LineBasicMaterial({ color: 0xf23838 })
+  );
+  box.add(fill, wire);
+  box.visible = false;
+
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(),
+    new THREE.Vector3(),
+  ]);
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xf23838 }));
+  line.visible = false;
+  return { perturbBox: box, perturbLine: line };
+}
+
 function buildScene(model) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setSize(window.innerWidth, window.innerHeight);
@@ -208,13 +236,20 @@ function buildScene(model) {
   const pushArrow = makePushArrow();
   worldGroup.add(pushArrow);
 
+  // Red perturbation box + spring tether for Ctrl+drag body perturbation
+  const { perturbBox, perturbLine } = makePerturbVisuals();
+  worldGroup.add(perturbBox, perturbLine);
+
   window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
 
-  return { renderer, scene, worldGroup, camera, controls, geomMeshes, floor, dir, payloadMesh, pushArrow };
+  return {
+    renderer, scene, worldGroup, camera, controls,
+    geomMeshes, floor, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
+  };
 }
 
 async function init() {
@@ -268,7 +303,7 @@ async function init() {
   const nSub = Math.max(1, Math.round(ctrl.dt / model.opt.timestep));
   const {
     renderer, scene, worldGroup, camera, controls,
-    geomMeshes, floor, dir, payloadMesh, pushArrow,
+    geomMeshes, floor, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
   } = buildScene(model);
 
   function applySlope(deg) {
@@ -305,9 +340,11 @@ async function init() {
     const nx = dirX / len;
     const ny = dirY / len;
     const nz = dirZ / len;
-    // Keep horizontal push inside survivable envelope; damp vertical Z so it doesn't launch/slam
-    const mag = (slopeDeg !== 0 || payloadKg > 0 || cmd[0] > 0.8) ? 0.60 : 0.75;
-    const vz = Math.max(-0.25, Math.min(0.25, nz * mag * 0.35));
+    // Match local viewer: survivable horizontal + crisp vertical impulse
+    const hard = slopeDeg !== 0 || payloadKg > 0 || cmd[0] > 0.8;
+    const mag = hard ? 0.60 : 0.75;
+    const magZ = hard ? 0.45 : 0.55;
+    const vz = Math.max(-magZ, Math.min(magZ, nz * magZ));
     pendingPush = [nx * mag, ny * mag, vz];
     pushArrowDir.set(nx, ny, nz);
     lastPushAt = now;
@@ -320,7 +357,28 @@ async function init() {
     applyDirectionalPush(Math.cos(theta), Math.sin(theta), dirZ);
   }
 
+  const pert = {
+    active: false,
+    mode: "translate", // "translate" | "rotate"
+    bodyId: -1,
+    refPos: new THREE.Vector3(),
+    refQuat: new THREE.Quaternion(),
+    prevX: 0,
+    prevY: 0,
+  };
+
+  function stopPerturb() {
+    if (!pert.active) return;
+    pert.active = false;
+    pert.bodyId = -1;
+    data.xfrc_applied.fill(0);
+    perturbBox.visible = false;
+    perturbLine.visible = false;
+    controls.enabled = true;
+  }
+
   function resetSim() {
+    stopPerturb();
     mujoco.mj_resetData(model, data);
     data.qpos[2] = INIT_Z;
     data.qpos[3] = 1; data.qpos[4] = 0; data.qpos[5] = 0; data.qpos[6] = 0;
@@ -422,13 +480,97 @@ async function init() {
   const hitWorld = new THREE.Vector3();
   const hitLocal = new THREE.Vector3();
   const invWorldQuat = new THREE.Quaternion();
+  const geomMeshList = geomMeshes.map(({ mesh }) => mesh);
+  const meshToBody = new Map(geomMeshes.map(({ g, mesh }) => [mesh, model.geom_bodyid[g]]));
+  const pertMat4 = new THREE.Matrix4();
+  const bodyQuatTmp = new THREE.Quaternion();
+  const qErrTmp = new THREE.Quaternion();
+  const qRotX = new THREE.Quaternion();
+  const qRotY = new THREE.Quaternion();
+  const camRight = new THREE.Vector3();
+  const camUp = new THREE.Vector3();
+  const camFwd = new THREE.Vector3();
   let clickDown = null;
 
-  renderer.domElement.addEventListener("pointerdown", (e) => {
-    if (e.button === 0) clickDown = { x: e.clientX, y: e.clientY };
+  function bodyQuatFromData(bid, out) {
+    const o = bid * 9;
+    const R = data.xmat;
+    pertMat4.set(R[o], R[o+1], R[o+2], 0, R[o+3], R[o+4], R[o+5], 0, R[o+6], R[o+7], R[o+8], 0, 0, 0, 0, 1);
+    return out.setFromRotationMatrix(pertMat4);
+  }
+
+  renderer.domElement.addEventListener("contextmenu", (e) => {
+    if (pert.active || e.ctrlKey) e.preventDefault();
   });
 
+  renderer.domElement.addEventListener("pointerdown", (e) => {
+    if (e.button === 0 && e.ctrlKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      clickDown = null;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(geomMeshList, false);
+      let bid = -1;
+      for (const h of hits) {
+        const candidate = meshToBody.get(h.object) ?? -1;
+        if (candidate > 0) { bid = candidate; break; }
+      }
+      if (bid <= 0) bid = torsoId;
+      if (bid <= 0) return;
+
+      pert.active = true;
+      pert.mode = e.shiftKey ? "rotate" : "translate";
+      pert.bodyId = bid;
+      pert.refPos.set(data.xpos[bid * 3], data.xpos[bid * 3 + 1], data.xpos[bid * 3 + 2]);
+      bodyQuatFromData(bid, pert.refQuat);
+      pert.prevX = e.clientX;
+      pert.prevY = e.clientY;
+      controls.enabled = false;
+      return;
+    }
+    if (e.button === 0) clickDown = { x: e.clientX, y: e.clientY };
+  }, { capture: true });
+
+  window.addEventListener("pointermove", (e) => {
+    if (!pert.active) return;
+    const dx = e.clientX - pert.prevX;
+    const dy = e.clientY - pert.prevY;
+    pert.prevX = e.clientX;
+    pert.prevY = e.clientY;
+    const scale = Math.max(1, window.innerHeight);
+
+    camera.getWorldDirection(camFwd);
+    camRight.crossVectors(camFwd, camera.up).normalize();
+    camUp.crossVectors(camRight, camFwd).normalize();
+    invWorldQuat.copy(worldGroup.quaternion).invert();
+    camRight.applyQuaternion(invWorldQuat).normalize();
+    camUp.applyQuaternion(invWorldQuat).normalize();
+
+    if (pert.mode === "translate") {
+      const dist = camera.position.distanceTo(controls.target);
+      const step = dist * 0.28 / scale;
+      pert.refPos.addScaledVector(camRight, dx * step);
+      pert.refPos.addScaledVector(camUp, -dy * step);
+    } else {
+      const angleScale = 2.2 / scale;
+      qRotY.setFromAxisAngle(camUp, dx * angleScale);
+      qRotX.setFromAxisAngle(camRight, dy * angleScale);
+      pert.refQuat.premultiply(qRotY).premultiply(qRotX).normalize();
+    }
+  });
+
+  window.addEventListener("pointerup", () => { if (pert.active) stopPerturb(); });
+  window.addEventListener("pointercancel", () => { if (pert.active) stopPerturb(); });
+  window.addEventListener("blur", () => { if (pert.active) stopPerturb(); });
+
   renderer.domElement.addEventListener("pointerup", (e) => {
+    if (pert.active) { stopPerturb(); return; }
     if (e.button !== 0 || !clickDown) return;
     const moved = Math.hypot(e.clientX - clickDown.x, e.clientY - clickDown.y);
     clickDown = null;
@@ -476,18 +618,31 @@ async function init() {
   document.getElementById("btn-stop").onclick = () => { cmd[0] = cmd[1] = cmd[2] = 0; syncUI(); };
   document.getElementById("btn-reset").onclick = resetSim;
 
+  const hudEl = document.getElementById("hud");
+
   window.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") cmd[0] = Math.min(1.0, cmd[0] + 0.1);
-    else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") cmd[0] = Math.max(-0.5, cmd[0] - 0.1);
-    else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") cmd[2] = Math.min(1.0, cmd[2] + 0.15);
-    else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") cmd[2] = Math.max(-1.0, cmd[2] - 0.15);
-    else if (e.key === "q" || e.key === "Q") cmd[1] = Math.min(0.5, cmd[1] + 0.1);
-    else if (e.key === "e" || e.key === "E") cmd[1] = Math.max(-0.5, cmd[1] - 0.1);
-    else if (e.key === " ") { e.preventDefault(); cmd[0] = cmd[1] = cmd[2] = 0; }
-    else if (e.key === "p" || e.key === "P") triggerPush();
-    else if (e.key === "g" || e.key === "G") applySlope(slopeDeg === 0 ? 9 : slopeDeg > 0 ? -9 : 0);
-    else if (e.key === "b" || e.key === "B") applyPayload(payloadKg > 0 ? 0 : 12);
-    else if (e.key === "r" || e.key === "R") resetSim();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = e.key;
+    if (k === "ArrowUp" || k === "w" || k === "W") cmd[0] = Math.round(Math.min(1.0, cmd[0] + 0.1) * 100) / 100;
+    else if (k === "ArrowDown" || k === "s" || k === "S") cmd[0] = Math.round(Math.max(-0.5, cmd[0] - 0.1) * 100) / 100;
+    else if (k === "ArrowLeft" || k === "a" || k === "A") cmd[2] = Math.round(Math.min(1.0, cmd[2] + 0.15) * 100) / 100;
+    else if (k === "ArrowRight" || k === "d" || k === "D") cmd[2] = Math.round(Math.max(-1.0, cmd[2] - 0.15) * 100) / 100;
+    else if (k === "q" || k === "Q" || k === ",") cmd[1] = Math.round(Math.min(0.5, cmd[1] + 0.1) * 100) / 100;
+    else if (k === "e" || k === "E" || k === ".") cmd[1] = Math.round(Math.max(-0.5, cmd[1] - 0.1) * 100) / 100;
+    else if (k === " ") { e.preventDefault(); cmd[0] = cmd[1] = cmd[2] = 0; }
+    else if (k === "p" || k === "P") triggerPush();
+    else if (k === "g" || k === "G") applySlope(slopeDeg === 0 ? 9 : slopeDeg > 0 ? -9 : 0);
+    else if (k === "[") applySlope(Math.round(slopeDeg - 1));
+    else if (k === "]") applySlope(Math.round(slopeDeg + 1));
+    else if (k === "b" || k === "B") applyPayload(payloadKg > 0 ? 0 : 12);
+    else if (k === "-") applyPayload(Math.round(payloadKg - 1));
+    else if (k === "=" || k === "+") applyPayload(Math.round(payloadKg + 1));
+    else if (k === "1") { presetBtns.push.click(); return; }
+    else if (k === "2") { presetBtns.slope.click(); return; }
+    else if (k === "3") { presetBtns.payload.click(); return; }
+    else if (k === "4") { presetBtns.sprint.click(); return; }
+    else if (k === "r" || k === "R") resetSim();
+    else if (k === "h" || k === "H" || k === "Tab") { e.preventDefault(); hudEl.hidden = !hudEl.hidden; return; }
     else return;
     syncUI();
   });
@@ -526,6 +681,34 @@ async function init() {
         data.qvel[2] += pendingPush[2];
         pendingPush = null;
       }
+      data.xfrc_applied.fill(0);
+      if (pert.active && pert.bodyId > 0) {
+        const bid = pert.bodyId;
+        if (pert.mode === "translate") {
+          const hard = slopeDeg !== 0 || payloadKg > 0 || cmd[0] > 0.8;
+          const maxF = hard ? 16.0 : 24.0;
+          let fx = 60.0 * (pert.refPos.x - data.xpos[bid * 3]);
+          let fy = 60.0 * (pert.refPos.y - data.xpos[bid * 3 + 1]);
+          let fz = Math.max(-8.0, Math.min(8.0, 14.0 * (pert.refPos.z - data.xpos[bid * 3 + 2])));
+          const fn = Math.hypot(fx, fy, fz);
+          if (fn > maxF) { const s = maxF / fn; fx *= s; fy *= s; fz *= s; }
+          data.xfrc_applied[bid * 6] = fx;
+          data.xfrc_applied[bid * 6 + 1] = fy;
+          data.xfrc_applied[bid * 6 + 2] = fz;
+        } else {
+          bodyQuatFromData(bid, bodyQuatTmp);
+          qErrTmp.copy(pert.refQuat).multiply(bodyQuatTmp.invert());
+          if (qErrTmp.w < 0) qErrTmp.set(-qErrTmp.x, -qErrTmp.y, -qErrTmp.z, -qErrTmp.w);
+          let tx = 28.0 * 2.0 * qErrTmp.x;
+          let ty = 28.0 * 2.0 * qErrTmp.y;
+          let tz = 28.0 * 2.0 * qErrTmp.z;
+          const tn = Math.hypot(tx, ty, tz);
+          if (tn > 11.0) { const s = 11.0 / tn; tx *= s; ty *= s; tz *= s; }
+          data.xfrc_applied[bid * 6 + 3] = tx;
+          data.xfrc_applied[bid * 6 + 4] = ty;
+          data.xfrc_applied[bid * 6 + 5] = tz;
+        }
+      }
       for (let s = 0; s < nSub; s++) mujoco.mj_step(model, data);
 
       const upZ = 1 - 2 * (q[1] * q[1] + q[2] * q[2]);
@@ -540,6 +723,10 @@ async function init() {
     controls.target.y = py;
     camera.position.x += dx;
     camera.position.y += dy;
+    if (pert.active) {
+      pert.refPos.x += dx;
+      pert.refPos.y += dy;
+    }
 
     // Pivot worldGroup around (px, py, 0) so the floor visibly slopes without camera drift
     const rad = THREE.MathUtils.degToRad(slopeDeg);
@@ -587,6 +774,29 @@ async function init() {
       pushArrow.quaternion.setFromUnitVectors(yAxis, pushArrowDir);
     } else {
       pushArrow.visible = false;
+    }
+
+    // Sync red perturbation box & spring tether
+    if (pert.active && pert.bodyId > 0) {
+      const bid = pert.bodyId;
+      const bx = data.xpos[bid * 3], by = data.xpos[bid * 3 + 1], bz = data.xpos[bid * 3 + 2];
+      perturbBox.visible = true;
+      if (pert.mode === "translate") {
+        perturbBox.position.copy(pert.refPos);
+        bodyQuatFromData(bid, perturbBox.quaternion);
+        const posAttr = perturbLine.geometry.attributes.position;
+        posAttr.setXYZ(0, bx, by, bz);
+        posAttr.setXYZ(1, pert.refPos.x, pert.refPos.y, pert.refPos.z);
+        posAttr.needsUpdate = true;
+        perturbLine.visible = true;
+      } else {
+        perturbBox.position.set(bx, by, bz);
+        perturbBox.quaternion.copy(pert.refQuat);
+        perturbLine.visible = false;
+      }
+    } else {
+      perturbBox.visible = false;
+      perturbLine.visible = false;
     }
 
     controls.update();
