@@ -4,23 +4,23 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Unitree G1 RL — Interactive Simulator</title>
-  <meta name="description" content="Steer a Unitree G1 humanoid in your browser. Pretrained v1.0.2 policy (13/13 readiness checks) running locally via MuJoCo WASM + ONNX Runtime Web." />
+  <meta name="description" content="Steer, push, tilt 9° slopes, and add a +12 kg payload to a Unitree G1 humanoid in your browser. Pretrained v1.0.2 policy (13/13 readiness checks) running locally via MuJoCo WASM + ONNX Runtime Web." />
 
   <!-- Open Graph (Reddit, LinkedIn, Discord, Slack) -->
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Unitree G1 RL" />
   <meta property="og:url" content="https://plant7-arch.github.io/g1_rl/" />
   <meta property="og:title" content="Unitree G1 RL — Live Browser Simulator" />
-  <meta property="og:description" content="Steer and push a 29-DOF Unitree G1 humanoid in real time with zero install. Pure JAX PPO · MuJoCo MJX · ONNX Runtime Web." />
+  <meta property="og:description" content="Steer, push, test 9° slopes, and add a +12 kg payload to a 29-DOF Unitree G1 humanoid in real time with zero install. Pure JAX PPO · MuJoCo MJX · ONNX Runtime Web." />
   <meta property="og:image" content="https://plant7-arch.github.io/g1_rl/og_preview.png" />
   <meta property="og:image:width" content="1280" />
   <meta property="og:image:height" content="640" />
-  <meta property="og:image:alt" content="Unitree G1 humanoid walking in MuJoCo — 13/13 readiness checks, 1.5 m/s push recovery, 100% full-mesh sim-to-sim" />
+  <meta property="og:image:alt" content="Unitree G1 humanoid walking in MuJoCo — 13/13 readiness checks, 1.5 m/s push recovery, 9° slope, +12 kg payload" />
 
   <!-- X / Twitter Card -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Unitree G1 RL — Live Browser Simulator" />
-  <meta name="twitter:description" content="Steer and push a 29-DOF Unitree G1 humanoid in real time with zero install. Pure JAX PPO · MuJoCo MJX · ONNX Runtime Web." />
+  <meta name="twitter:description" content="Steer, push, test 9° slopes, and add a +12 kg payload to a 29-DOF Unitree G1 humanoid in real time with zero install. Pure JAX PPO · MuJoCo MJX · ONNX Runtime Web." />
   <meta name="twitter:image" content="https://plant7-arch.github.io/g1_rl/og_preview.png" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -39,6 +39,7 @@
       --text-muted: #85858b;
       --live: #4cc38a;
       --loading: #d9a043;
+      --accent-amber: #f59e0b;
       --font-sans: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
       --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
       --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -60,7 +61,9 @@
       position: fixed;
       top: 16px;
       left: 16px;
-      width: 240px;
+      width: 252px;
+      max-height: calc(100vh - 32px);
+      overflow-y: auto;
       padding: 12px;
       background: rgba(20, 20, 21, 0.94);
       border: 1px solid var(--hairline);
@@ -68,7 +71,7 @@
       box-shadow: 0 12px 28px rgba(0, 0, 0, 0.36);
       display: flex;
       flex-direction: column;
-      gap: 12px;
+      gap: 10px;
       z-index: 10;
     }
 
@@ -127,16 +130,31 @@
       background: var(--hairline);
     }
 
+    .section-title {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      line-height: 14px;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+    }
+
+    .presets {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
     .controls {
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 7px;
     }
 
     label {
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 3px;
     }
 
     .row {
@@ -239,15 +257,14 @@
 
     .btn-primary {
       grid-column: 1 / -1;
-      background: var(--text-primary);
-      color: var(--bg-panel);
-      border: 1px solid var(--text-primary);
+      background: var(--bg-raised);
+      color: var(--text-primary);
+      border: 1px solid var(--hairline);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
-    .btn-primary:hover { background: #ffffff; }
-    .btn-primary kbd {
-      background: rgba(20, 20, 21, 0.12);
-      border-color: rgba(20, 20, 21, 0.18);
-      color: var(--bg-panel);
+    .btn-primary:hover {
+      background: var(--bg-hover);
+      border-color: var(--hairline-strong);
     }
 
     .btn-secondary {
@@ -259,6 +276,26 @@
     .btn-secondary:hover {
       background: var(--bg-hover);
       border-color: var(--hairline-strong);
+    }
+
+    .btn-preset {
+      height: 26px;
+      padding: 0 7px;
+      justify-content: center;
+      background: var(--bg-raised);
+      color: var(--text-secondary);
+      border: 1px solid var(--hairline);
+      font-size: 11px;
+    }
+    .btn-preset:hover {
+      background: var(--bg-hover);
+      color: var(--text-primary);
+      border-color: var(--hairline-strong);
+    }
+    .btn-preset.active {
+      background: rgba(245, 158, 11, 0.14);
+      color: var(--text-primary);
+      border-color: var(--accent-amber);
     }
 
     kbd {
@@ -274,10 +311,10 @@
     }
 
     .keys {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 12px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 8px;
+      font-size: 11px;
       line-height: 16px;
       color: var(--text-muted);
     }
@@ -293,9 +330,9 @@
       align-items: center;
       justify-content: space-between;
       padding: 6px 8px;
-      background: var(--bg-raised);
-      border: 1px solid var(--hairline);
-      color: var(--text-primary);
+      background: var(--text-primary);
+      border: 1px solid var(--text-primary);
+      color: var(--bg-panel);
       text-decoration: none;
       font-size: 12px;
       font-weight: 500;
@@ -303,12 +340,12 @@
     }
 
     .repo-link:hover {
-      background: var(--bg-hover);
-      border-color: var(--hairline-strong);
+      background: #ffffff;
+      border-color: #ffffff;
     }
 
     .repo-link span:last-child {
-      color: var(--text-secondary);
+      color: var(--bg-panel);
       font-family: var(--font-mono);
     }
 
@@ -319,6 +356,9 @@
         left: 12px;
         right: 12px;
         width: auto;
+        max-height: 52vh;
+        gap: 8px;
+        padding: 10px;
       }
       .keys { display: none; }
     }
@@ -339,13 +379,23 @@
 
     <div class="divider"></div>
 
+    <span class="section-title">Demo presets</span>
+    <div class="presets">
+      <button id="preset-push" class="btn-preset" type="button">Push walk</button>
+      <button id="preset-slope" class="btn-preset" type="button">9° slope</button>
+      <button id="preset-payload" class="btn-preset" type="button">+12 kg load</button>
+      <button id="preset-sprint" class="btn-preset" type="button">Sprint + yaw</button>
+    </div>
+
+    <div class="divider"></div>
+
     <div class="controls">
       <label>
         <div class="row">
           <span class="label-name">Forward</span>
-          <span class="readout"><span id="vx-val">0.50</span><span class="unit">m/s</span></span>
+          <span class="readout"><span id="vx-val">0.60</span><span class="unit">m/s</span></span>
         </div>
-        <input id="vx" type="range" min="-0.5" max="1.0" step="0.05" value="0.5" />
+        <input id="vx" type="range" min="-0.5" max="1.0" step="0.05" value="0.6" />
       </label>
 
       <label>
@@ -362,6 +412,26 @@
           <span class="readout"><span id="wz-val">0.00</span><span class="unit">rad/s</span></span>
         </div>
         <input id="wz" type="range" min="-1.0" max="1.0" step="0.05" value="0.0" />
+      </label>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="controls">
+      <label>
+        <div class="row">
+          <span class="label-name">Ground slope</span>
+          <span class="readout"><span id="slope-val">0</span><span class="unit">°</span></span>
+        </div>
+        <input id="slope" type="range" min="-9" max="9" step="1" value="0" />
+      </label>
+
+      <label>
+        <div class="row">
+          <span class="label-name">Torso payload</span>
+          <span class="readout"><span id="payload-val">0</span><span class="unit">kg</span></span>
+        </div>
+        <input id="payload" type="range" min="0" max="12" step="1" value="0" />
       </label>
     </div>
 
@@ -385,6 +455,10 @@
     <div class="keys">
       <span class="key-item"><kbd>WASD</kbd> steer</span>
       <span class="key-item"><kbd>QE</kbd> strafe</span>
+      <span class="key-item"><kbd>Click</kbd> push</span>
+      <span class="key-item"><kbd>Drag</kbd> orbit</span>
+      <span class="key-item"><kbd>G</kbd> 9° slope</span>
+      <span class="key-item"><kbd>B</kbd> +12 kg</span>
     </div>
     <a class="repo-link" href="https://github.com/plant7-arch/g1_rl" target="_blank" rel="noopener">
       <span>Star on GitHub</span>
