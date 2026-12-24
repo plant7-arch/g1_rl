@@ -87,8 +87,22 @@ class Controller:
 class Sim:
   """The robot in MuJoCo, with the policy's PD gains on its position actuators."""
 
-  def __init__(self, xml: str, ctrl: Controller):
+  def __init__(self, xml: str, ctrl: Controller, terrain: str = "flat",
+               rough_amp: float = 0.09, terrain_seed: int = 0):
     self.m = mujoco.MjModel.from_xml_path(xml)
+    self._half_size = None
+    self._hfield_id = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_HFIELD, "terrain")
+    self._hfield_unit = None
+    self._hfield_unit_max = 1.0
+    self._hfield_vis_ref = 0.10
+    self._wrap_period = None
+    self._wrap_limit = None
+    self.rough_amp = 0.0
+    self.rough_amp_target = 0.0
+    if self._hfield_id >= 0:
+      self._init_jagged_hfield(self._hfield_id, terrain_seed)
+      amp = float(rough_amp) if terrain == "jagged" else 0.0
+      self.set_rough_amp(amp, immediate=True)
     self.d = mujoco.MjData(self.m)
     self.ctrl = ctrl
     names = ctrl.meta["joint_names"]
@@ -130,16 +144,99 @@ class Sim:
         break
       b = int(self.m.body_parentid[b])
 
+  def _init_jagged_hfield(self, hid: int, seed: int):
+    m = self.m
+    nrow, ncol = int(m.hfield_nrow[hid]), int(m.hfield_ncol[hid])
+    hx, hy = float(m.hfield_size[hid, 0]), float(m.hfield_size[hid, 1])
+    dx, dy = (2.0 * hx) / (ncol - 1), (2.0 * hy) / (nrow - 1)
+    # Strictly periodic 8.0 m tile (exact multiple of 0.08 m grid & 2.0 m checker) so wrapping
+    # past +/-6.0 m is bit-for-bit invisible in both geometry and texture.
+    px = max(1, int(round(8.0 / dx)))
+    py = max(1, int(round(8.0 / dy)))
+    period_x, period_y = px * dx, py * dy
+    rng = np.random.default_rng(seed)
+    ys = np.linspace(-hy, hy, nrow, dtype=np.float32)[:, None]
+    xs = np.linspace(-hx, hx, ncol, dtype=np.float32)[None, :]
+    wx, wy = float(2.0 * math.pi / period_x), float(2.0 * math.pi / period_y)
+    ridges = 0.5 + 0.5 * np.sin(2.0 * wx * xs + wy * ys) * np.cos(2.0 * wy * ys - wx * xs)
+    facets_tile = rng.uniform(0.0, 1.0, size=(py, px)).astype(np.float32)
+    facets = facets_tile[np.arange(nrow)[:, None] % py, np.arange(ncol)[None, :] % px]
+    unit = np.power(np.clip(0.45 * ridges + 0.55 * facets, 0.0, 1.0), 1.15)
+    self._hfield_unit = unit.astype(np.float32)
+    self._hfield_unit_max = max(float(unit.max()), 1e-6)
+    self._half_size = (hx, hy)
+    if hx >= period_x + 6.0 and hy >= period_y + 6.0:
+      self._wrap_period = (period_x, period_y)
+      self._wrap_limit = (6.0, 6.0)
+    # Upload normalized pattern once into hfield_data; live scaling only updates hfield_size[2].
+    adr = int(m.hfield_adr[hid])
+    m.hfield_data[adr:adr + nrow * ncol] = (self._hfield_unit / self._hfield_unit_max).ravel()
+    m.hfield_size[hid, 2] = self._hfield_vis_ref * self._hfield_unit_max
+
+  def _apply_rough_amp(self, amp: float):
+    if self._hfield_id < 0 or self._hfield_unit is None:
+      return
+    amp = max(0.0, float(amp))
+    self.rough_amp = 0.0 if amp <= 1e-6 else amp
+    self.m.hfield_size[self._hfield_id, 2] = max(self.rough_amp * self._hfield_unit_max, 1e-5)
+
+  def set_rough_amp(self, amp: float, immediate: bool = False):
+    if self._hfield_id < 0:
+      return
+    self.rough_amp_target = max(0.0, float(amp))
+    if immediate:
+      self._apply_rough_amp(self.rough_amp_target)
+
+  def wrap_xy(self) -> tuple[float, float]:
+    """Seamlessly wrap (x, y) by one terrain period when nearing the hfield border."""
+    if self._wrap_period is None or self._wrap_limit is None:
+      return (0.0, 0.0)
+    px, py = self._wrap_period
+    lx, ly = self._wrap_limit
+    sx = -px if self.d.qpos[0] > lx else (px if self.d.qpos[0] < -lx else 0.0)
+    sy = -py if self.d.qpos[1] > ly else (py if self.d.qpos[1] < -ly else 0.0)
+    if sx != 0.0 or sy != 0.0:
+      self.d.qpos[0] += sx
+      self.d.qpos[1] += sy
+      mujoco.mj_forward(self.m, self.d)
+    return (sx, sy)
+
+  def _ground_z(self, x: float, y: float) -> float:
+    if self._hfield_unit is None or self.rough_amp <= 1e-6:
+      return 0.0
+    h = self._hfield_unit
+    nrow, ncol = h.shape
+    hx, hy = self._half_size
+    dx, dy = (2.0 * hx) / (ncol - 1), (2.0 * hy) / (nrow - 1)
+    gx = float(np.clip((x + hx) / dx, 0.0, ncol - 1.0 - 1e-6))
+    gy = float(np.clip((y + hy) / dy, 0.0, nrow - 1.0 - 1e-6))
+    c0, r0 = int(math.floor(gx)), int(math.floor(gy))
+    c1, r1 = min(c0 + 1, ncol - 1), min(r0 + 1, nrow - 1)
+    u, v = gx - c0, gy - r0
+    h00, h10, h01, h11 = h[r0, c0], h[r0, c1], h[r1, c0], h[r1, c1]
+    if u >= v:
+      val = h00 + (h10 - h00) * u + (h11 - h10) * v
+    else:
+      val = h00 + (h11 - h01) * u + (h01 - h00) * v
+    return float(val) * self.rough_amp
+
   def reset(self):
     m, d = self.m, self.d
     mujoco.mj_resetData(m, d)
-    d.qpos[2], d.qpos[3:7] = 0.8, (1, 0, 0, 0)
-    d.qpos[self.qadr] = self.ctrl.home
-    d.ctrl[self.act] = self.ctrl.home
     self.set_slope(self.slope_deg)
     self.set_payload(self.payload_kg)
+    if self._hfield_id >= 0:
+      self.set_rough_amp(self.rough_amp_target, immediate=True)
+    # Sample max terrain height in the foot-stance footprint so high amplitudes never start penetrating.
+    gz = self._ground_z(0.0, 0.0)
+    if self._hfield_unit is not None and self.rough_amp > 1e-6:
+      gz = max(self._ground_z(dx, dy) for dx in (-0.18, 0.0, 0.18) for dy in (-0.20, 0.0, 0.20))
+    d.qpos[2], d.qpos[3:7] = gz + 1.0, (1, 0, 0, 0)
+    d.qpos[self.qadr] = self.ctrl.home
+    d.ctrl[self.act] = self.ctrl.home
     mujoco.mj_forward(m, d)
-    d.qpos[2] -= self._foot_clearance()
+    clearance = 0.005 if self._hfield_id >= 0 else 0.0
+    d.qpos[2] -= (self._foot_clearance() - clearance)
     mujoco.mj_forward(m, d)
     self.ctrl.reset()
 
@@ -153,10 +250,15 @@ class Sim:
       return bool(paired or (m.geom_contype[g] & m.geom_conaffinity[f]) or
                   (m.geom_contype[f] & m.geom_conaffinity[g]))
 
-    return min(mujoco.mj_geomDistance(m, self.d, g, f, 1.0, None)
+    distmax = 0.35 if self._hfield_id >= 0 else 1.0
+    return min(mujoco.mj_geomDistance(m, self.d, g, f, distmax, None)
                for g in range(m.ngeom) if m.geom_bodyid[g] in feet and touches_floor(g))
 
   def step(self, push=None):
+    if self._hfield_id >= 0 and abs(self.rough_amp - self.rough_amp_target) > 1e-6:
+      max_delta = 0.35 * self.ctrl.dt
+      delta = float(np.clip(self.rough_amp_target - self.rough_amp, -max_delta, max_delta))
+      self._apply_rough_amp(self.rough_amp + delta)
     d = self.d
     q = d.qpos[3:7]
     g_vec = self.m.opt.gravity
@@ -180,7 +282,8 @@ class Sim:
     q = self.d.qpos
     _, x, y, _ = q[3:7]
     up_z = 1 - 2 * (x * x + y * y)
-    return bool(q[2] < 0.45 or up_z < 0.4)
+    rel_z = float(q[2]) - self._ground_z(float(q[0]), float(q[1]))
+    return bool(rel_z < 0.45 or up_z < 0.4)
 
 
 def add_payload_box(scn: mujoco.MjvScene, torso_pos: np.ndarray, torso_mat: np.ndarray, payload_kg: float):
@@ -222,6 +325,16 @@ def slope_rot_y(deg: float) -> np.ndarray:
   rad = math.radians(deg)
   c, s = math.cos(rad), math.sin(rad)
   return np.array([[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]], dtype=np.float64)
+
+
+def scale_hfield_visual(scn: mujoco.MjvScene, z_scale: float):
+  """Scale the rendered hfield Z-axis in-place without re-uploading 500k GPU triangles."""
+  for i in range(scn.ngeom):
+    g = scn.geoms[i]
+    if g.type == mujoco.mjtGeom.mjGEOM_HFIELD:
+      mat = g.mat.reshape(3, 3).copy()
+      mat[:, 2] *= max(float(z_scale), 1e-4)
+      g.mat[:] = mat.reshape(g.mat.shape)
 
 
 def tilt_scene(scn: mujoco.MjvScene, pivot: np.ndarray, deg: float):
@@ -305,6 +418,9 @@ class HudPanel:
         ("slope", "Ground slope", "deg", -9.0, 9.0, 1.0),
         ("payload", "Torso payload", "kg", 0.0, 12.0, 1.0),
     ]
+    if sim._hfield_id >= 0:
+      max_r = max(0.25, round(float(sim.rough_amp_target), 2))
+      env_specs.append(("rough", "Terrain rough", "m", 0.0, max_r, 0.01))
     for i, (sid, label, unit, lo, hi, step) in enumerate(env_specs):
       self.sliders.append({
           "id": sid, "label": label, "unit": unit, "lo": lo, "hi": hi, "step": step,
@@ -335,6 +451,7 @@ class HudPanel:
     if sid == "vy": return float(self.sim.command[1])
     if sid == "wz": return float(self.sim.command[2])
     if sid == "slope": return float(self.sim.slope_deg)
+    if sid == "rough": return float(self.sim.rough_amp_target)
     return float(self.sim.payload_kg)
 
   def _set_val(self, sid, val):
@@ -343,6 +460,7 @@ class HudPanel:
     elif sid == "wz": self.sim.command[2] = val
     elif sid == "slope": self.sim.set_slope(val)
     elif sid == "payload": self.sim.set_payload(val)
+    elif sid == "rough": self.sim.set_rough_amp(val)
     self.state["preset"] = "Custom"
 
   def _is_preset_active(self, pid):
@@ -508,6 +626,8 @@ class HudPanel:
         vstr = f"{int(round(val)):+d} deg" if round(val) != 0 else "0 deg"
       elif s["id"] == "payload":
         vstr = f"{int(round(val))} kg"
+      elif s["id"] == "rough":
+        vstr = f"{val:.2f} m"
       else:
         vstr = f"{val:+.2f} {s['unit']}"
       text_top(ix, s["y"], s["label"], (0.70, 0.70, 0.74))
@@ -519,7 +639,7 @@ class HudPanel:
       zero_frac = (0.0 - s["lo"]) / (s["hi"] - s["lo"]) if s["lo"] < 0.0 else 0.0
       f0, f1 = min(frac, zero_frac), max(frac, zero_frac)
       if f1 > f0:
-        fill_col = (0.96, 0.62, 0.04, 0.90) if s["id"] in ("slope", "payload") else (0.30, 0.76, 0.54, 0.85)
+        fill_col = (0.96, 0.62, 0.04, 0.90) if s["id"] in ("slope", "payload", "rough") else (0.30, 0.76, 0.54, 0.85)
         rect(tx + tw * f0, ty, tw * (f1 - f0), th, fill_col)
       thumb_x = tx + tw * frac - 4
       rect(thumb_x, ty - 5, 8, 12, (0.94, 0.94, 0.96, 1.0))
@@ -564,7 +684,13 @@ def run_interactive_viewer(sim: Sim):
   opt = mujoco.MjvOption()
   pert = mujoco.MjvPerturb()
   scn = mujoco.MjvScene(sim.m, maxgeom=2000)
-  con = mujoco.MjrContext(sim.m, mujoco.mjtFontScale.mjFONTSCALE_100)
+  if sim._hfield_id >= 0:
+    saved_z = float(sim.m.hfield_size[sim._hfield_id, 2])
+    sim.m.hfield_size[sim._hfield_id, 2] = sim._hfield_vis_ref * sim._hfield_unit_max
+    con = mujoco.MjrContext(sim.m, mujoco.mjtFontScale.mjFONTSCALE_100)
+    sim.m.hfield_size[sim._hfield_id, 2] = saved_z
+  else:
+    con = mujoco.MjrContext(sim.m, mujoco.mjtFontScale.mjFONTSCALE_100)
 
   rng = np.random.default_rng()
   state = {
@@ -675,7 +801,8 @@ def run_interactive_viewer(sim: Sim):
     slope_str = f"{sim.slope_deg:+.0f}°" if sim.slope_deg != 0 else "0°"
     print(
         f"cmd=({sim.command[0]:+.2f}, {sim.command[1]:+.2f}, {sim.command[2]:+.2f})  "
-        f"slope={slope_str}  payload={sim.payload_kg:.0f}kg",
+        f"slope={slope_str}  payload={sim.payload_kg:.0f}kg"
+        + (f"  rough={sim.rough_amp_target:.2f}m" if sim._hfield_id >= 0 else ""),
         flush=True,
     )
 
@@ -731,6 +858,10 @@ def run_interactive_viewer(sim: Sim):
         next_kg = 0.0 if sim.payload_kg > 0.0 else 12.0
         sim.set_payload(next_kg)
         state["preset"] = "+12 kg load" if next_kg >= 12.0 else "Custom"
+      elif key == glfw.KEY_T and sim._hfield_id >= 0:
+        next_amp = 0.0 if sim.rough_amp_target > 0.0 else 0.09
+        sim.set_rough_amp(next_amp)
+        state["preset"] = "Jagged" if next_amp > 0.0 else "Flat"
       elif key == glfw.KEY_1:
         sim.command[:] = (0.6, 0.0, 0.0)
         sim.set_slope(0.0)
@@ -910,6 +1041,15 @@ Viewer:
         push = state["pending_push"]
         state["pending_push"] = None
         sim.step(push)
+        wx, wy = sim.wrap_xy()
+        if wx != 0.0 or wy != 0.0:
+          cam.lookat[0] += wx
+          cam.lookat[1] += wy
+          prev_px0, prev_py0 = state["prev_pelvis_xy"]
+          state["prev_pelvis_xy"] = (prev_px0 + wx, prev_py0 + wy)
+          if pert.select > 0 and pert.active:
+            pert.refpos[0] += wx
+            pert.refpos[1] += wy
 
       px, py = float(sim.d.qpos[0]), float(sim.d.qpos[1])
       prev_px, prev_py = state["prev_pelvis_xy"]
@@ -924,6 +1064,8 @@ Viewer:
       fb_w, fb_h = glfw.get_framebuffer_size(win)
       viewport = mujoco.MjrRect(0, 0, fb_w, fb_h)
       mujoco.mjv_updateScene(sim.m, sim.d, opt, pert, cam, mujoco.mjtCatBit.mjCAT_ALL, scn)
+      if sim._hfield_id >= 0:
+        scale_hfield_visual(scn, sim.rough_amp / sim._hfield_vis_ref)
 
       torso_pos = sim.d.xpos[sim.torso_id].copy()
       torso_mat = sim.d.xmat[sim.torso_id].copy()
@@ -954,11 +1096,21 @@ def main():
   p.add_argument("--cmd", type=float, nargs=3, default=(0.6, 0.0, 0.0), metavar=("VX", "VY", "WZ"))
   p.add_argument("--slope", type=float, default=0.0, help="Ground slope in degrees (-9 to +9)")
   p.add_argument("--payload", type=float, default=0.0, help="Added torso payload in kg (0 to 12)")
+  p.add_argument("--terrain", default="flat", choices=["flat", "jagged"],
+                 help="Ground surface: flat (default) or jagged rocky hfield")
+  p.add_argument("--rough-amp", type=float, default=0.09, help="Jagged terrain amplitude in meters")
+  p.add_argument("--terrain-seed", type=int, default=0, help="Procedural terrain seed")
   p.add_argument("--seconds", type=float, default=10.0)
   p.add_argument("--viewer", action="store_true", help="interactive viewer with mouse & keyboard controls")
   args = p.parse_args()
 
-  sim = Sim(args.xml, Controller(args.onnx))
+  xml_path = args.xml
+  if args.terrain == "jagged" and os.path.basename(xml_path) == "scene.xml":
+    cand = os.path.join(os.path.dirname(xml_path), "scene_rough.xml")
+    if os.path.isfile(cand):
+      xml_path = cand
+  sim = Sim(xml_path, Controller(args.onnx), terrain=args.terrain,
+            rough_amp=args.rough_amp, terrain_seed=args.terrain_seed)
   sim.command = np.asarray(args.cmd, dtype=np.float64)
   if args.slope:
     sim.set_slope(args.slope)
@@ -968,13 +1120,17 @@ def main():
   if not args.viewer:
     steps = int(args.seconds / sim.ctrl.dt)
     xy0 = sim.d.qpos[0:2].copy()
+    wrap_acc = np.zeros(2)
     t0 = time.time()
     for t in range(steps):
       sim.step()
+      wx, wy = sim.wrap_xy()
+      wrap_acc[0] -= wx
+      wrap_acc[1] -= wy
       if sim.fallen():
         print(f"fell after {t * sim.ctrl.dt:.2f} s")
         return 1
-    dist = np.linalg.norm(sim.d.qpos[0:2] - xy0)
+    dist = np.linalg.norm(sim.d.qpos[0:2] + wrap_acc - xy0)
     print(f"walked {dist:.2f} m in {args.seconds:.0f} s with command {tuple(args.cmd)} "
           f"(simulated {args.seconds / (time.time() - t0):.1f}x real time), no fall")
     return 0

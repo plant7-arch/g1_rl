@@ -39,7 +39,7 @@ import numpy as np
 from mujoco import mjx
 
 from g1_rl import math as gm
-from g1_rl import randomize, rewards, robot, sim
+from g1_rl import randomize, rewards, robot, sim, terrain
 from g1_rl.config import EnvConfig
 
 FOOT_CAPSULES = (("left_foot1_collision", "left_foot2_collision", "left_foot3_collision"),
@@ -139,18 +139,58 @@ class G1Env:
     self.frame_size = self.obs_layout["_size"]
     self.history = max(1, int(cfg.obs_history))
     self.obs_size = self.frame_size * self.history
-    self.priv_layout = _layout([("obs", self.frame_size), ("lin_vel", 3), ("height", 1),
-                                ("contact", 2), ("foot_height", 2), ("air_time", 2),
-                                ("act_force", nu), ("dr", self.dr.priv_size)])
+    self._terrain_enabled = bool(cfg.sim.terrain.enabled)
+    if self._terrain_enabled:
+      self._terrain = terrain.make_terrain_data(cfg.sim.terrain)
+      self._scan_grid = jnp.asarray(terrain.scan_grid_xy(cfg.sim.terrain), jnp.float32)
+      self._floor_geom_id = int(m.geom("floor").id)
+      self._foot_geom_masks = np.zeros((2, m.ngeom), dtype=bool)
+      for side in range(2):
+        self._foot_geom_masks[side, caps[side]] = True
+      priv_parts = [("obs", self.frame_size), ("lin_vel", 3), ("height", 1),
+                    ("contact", 2), ("foot_height", 2), ("air_time", 2),
+                    ("act_force", nu), ("dr", self.dr.priv_size),
+                    ("height_scan", int(self._scan_grid.shape[0]))]
+    else:
+      self._terrain = None
+      self._scan_grid = None
+      self._floor_geom_id = -1
+      self._foot_geom_masks = None
+      priv_parts = [("obs", self.frame_size), ("lin_vel", 3), ("height", 1),
+                    ("contact", 2), ("foot_height", 2), ("air_time", 2),
+                    ("act_force", nu), ("dr", self.dr.priv_size)]
+    self.priv_layout = _layout(priv_parts)
     self.priv_obs_size = self.priv_layout["_size"]
 
   # ------------------------------------------------------------------ helpers
+  def ground_height(self, x, y):
+    """Terrain elevation at world (x, y); 0 on flat plane."""
+    if not self._terrain_enabled:
+      return jnp.zeros_like(x)
+    return terrain.sample_height(self._terrain, x, y)
+
   def foot_heights(self, d):
-    """Lowest point of each foot's collision capsules above the floor, (2,)."""
+    """Lowest point of each foot's collision capsules above local ground, (2,)."""
     pos = d.geom_xpos[self._foot_caps]  # (2,3,3)
     axis_z = d.geom_xmat[self._foot_caps][..., 2, 2]  # z-component of capsule axis
     lowest = pos[..., 2] - jnp.abs(axis_z) * self._cap_halflen - self._cap_radius
+    if self._terrain_enabled:
+      lowest = lowest - self.ground_height(pos[..., 0], pos[..., 1])
     return lowest.min(axis=-1)
+
+  def _foot_contacts(self, d, fh):
+    """Per-foot contact indicator (2,) bool: exact MJX contact on rough terrain."""
+    if not self._terrain_enabled:
+      return fh < self.cfg.contact_threshold
+    c = getattr(d, "_impl", d).contact
+    g0, g1 = c.geom[:, 0], c.geom[:, 1]
+    active = (g0 >= 0) & (g1 >= 0) & (c.dist < self.cfg.contact_threshold)
+    f_id = self._floor_geom_id
+    g0_s, g1_s = jnp.maximum(g0, 0), jnp.maximum(g1, 0)
+    masks = jnp.asarray(self._foot_geom_masks)  # (2, ngeom)
+    left = jnp.any(active & (((g0 == f_id) & masks[0, g1_s]) | ((g1 == f_id) & masks[0, g0_s])))
+    right = jnp.any(active & (((g0 == f_id) & masks[1, g1_s]) | ((g1 == f_id) & masks[1, g0_s])))
+    return jnp.stack([left, right])
 
   def _sample_command(self, rng):
     c = self.cfg.command
@@ -201,19 +241,29 @@ class G1Env:
 
     lin_vel = gm.quat_rotate_inverse(quat, v[0:3])
     fh = self.foot_heights(d)
-    priv = jnp.concatenate([
-        clean, lin_vel, q[2:3], info["contact"].astype(jnp.float32), fh,
+    rel_h = (q[2] - self.ground_height(q[0], q[1]))[None]
+    parts = [
+        clean, lin_vel, rel_h, info["contact"].astype(jnp.float32), fh,
         info["feet_air_time"], d.actuator_force / self._torque_limit,
-        self.dr.privileged(info["dr"], info["push_vel"])])
+        self.dr.privileged(info["dr"], info["push_vel"])]
+    if self._terrain_enabled:
+      yaw = gm.quat_to_yaw(quat)
+      h_scan = terrain.sample_height_grid(self._terrain, q[0:2], yaw, self._scan_grid)
+      rel_scan = jnp.clip(q[2] - h_scan - self.cfg.reward.base_height_target, -1.0, 1.0)
+      parts.append(rel_scan)
+    priv = jnp.concatenate(parts)
     return jnp.nan_to_num(noisy), jnp.nan_to_num(priv)
 
-  def _fresh_episode(self, d, rng, dr_level):
+  def _fresh_episode(self, d, rng, dr_level, terrain_level=0.0):
     """New initial configuration written into an existing Data (no full forward)."""
     cfg = self.cfg
     ks = jax.random.split(rng, 10)
     nu = self.nu
     q = jnp.asarray(self._home_q)
-    xy = jax.random.uniform(ks[0], (2,), minval=-cfg.init_xy_range, maxval=cfg.init_xy_range)
+    if self._terrain_enabled:
+      xy = terrain.sample_spawn_xy(self._terrain, ks[0], terrain_level)
+    else:
+      xy = jax.random.uniform(ks[0], (2,), minval=-cfg.init_xy_range, maxval=cfg.init_xy_range)
     yaw = jax.random.uniform(ks[1], (), minval=-cfg.init_yaw_range, maxval=cfg.init_yaw_range)
     q = q.at[0:2].add(xy)
     q = q.at[3:7].set(gm.quat_mul(gm.yaw_quat(yaw), q[3:7]))
@@ -233,7 +283,18 @@ class G1Env:
     # mjx.step. Shift the base so the lowest foot point rests exactly on the floor
     # (joint noise would otherwise spawn the robot floating or penetrating).
     d = mjx.kinematics(self.mx, d)
-    q = q.at[2].add(-self.foot_heights(d).min())
+    if self._terrain_enabled:
+      # Check capsule midpoint + both endpoints so long sole capsules never
+      # spawn intersecting an adjacent jagged peak.
+      pos = d.geom_xpos[self._foot_caps]  # (2, 3, 3)
+      axis = d.geom_xmat[self._foot_caps][..., :, 2]  # (2, 3, 3)
+      hl = self._cap_halflen[..., None]
+      pts = jnp.stack([pos, pos + hl * axis, pos - hl * axis], axis=-2)  # (2, 3, 3, 3)
+      min_clear = (pts[..., 2] - self._cap_radius[..., None]
+                   - self.ground_height(pts[..., 0], pts[..., 1])).min()
+      q = q.at[2].add(-min_clear + 0.01)
+    else:
+      q = q.at[2].add(-self.foot_heights(d).min())
     d = mjx.kinematics(self.mx, d.replace(qpos=q))
 
     cmd, timer = self._sample_command(ks[4])
@@ -254,6 +315,7 @@ class G1Env:
         "ep_return": jnp.zeros(()),
         # domain randomisation
         "dr_level": jnp.asarray(dr_level, jnp.float32),
+        "terrain_level": jnp.asarray(terrain_level, jnp.float32),
         "dr": self.dr.sample(ks[8], dr_level),
         "push_vel": jnp.zeros(2),  # last applied kick, decaying (critic only)
     }
@@ -286,7 +348,7 @@ class G1Env:
         lin_vel=gm.quat_rotate_inverse(heading, v[0:3]),
         ang_vel=v[3:6],
         gravity=gm.quat_rotate_inverse(quat, prev_info["dr"]["gravity_dir"]),
-        base_height=q[2],
+        base_height=q[2] - self.ground_height(q[0], q[1]),
         joint_pos=q[self._qadr],
         joint_vel=v[self._vadr],
         joint_vel_prev=d_prev.qvel[self._vadr],
@@ -332,11 +394,19 @@ class G1Env:
     info["dr_level"] = jnp.full_like(info["dr_level"], level)
     return state._replace(info=info)
 
-  def reset(self, rng, dr_level=None) -> State:
+  @staticmethod
+  def set_terrain_level(state: "State", level) -> "State":
+    """Return `state` with a new terrain difficulty level for all envs."""
+    info = dict(state.info)
+    info["terrain_level"] = jnp.full_like(info["terrain_level"], level)
+    return state._replace(info=info)
+
+  def reset(self, rng, dr_level=None, terrain_level=None) -> State:
     """New episode. `dr_level` (scalar) defaults to cfg.dr.level."""
     level = self.cfg.dr.level if dr_level is None else dr_level
+    t_level = 0.0 if terrain_level is None else terrain_level
     d = sim.init_data(self.mx, jnp.asarray(self._home_q), jnp.asarray(self._home_u))
-    d, info, obs_rng = self._fresh_episode(d, rng, level)
+    d, info, obs_rng = self._fresh_episode(d, rng, level, t_level)
     frame, priv = self._observe(d, info, obs_rng)
     obs = stack_frames(frame, None, self.history)
     zero = jnp.zeros(())
@@ -345,6 +415,7 @@ class G1Env:
                                self.foot_heights(d), jnp.array(False), jnp.zeros(()))
     metrics = self._metrics({k: zero for k in terms}, zero, zero, zero, zero)
     metrics["debug/dr_level"] = zero
+    metrics["debug/terrain_level"] = zero
     metrics["debug/pushes"] = zero
     return State(self.packer.pack(d), obs, priv, zero, zero, zero, info, metrics)
 
@@ -375,7 +446,7 @@ class G1Env:
 
     # --- bookkeeping -------------------------------------------------------
     fh = self.foot_heights(d)
-    contact = fh < cfg.contact_threshold
+    contact = self._foot_contacts(d, fh)
     prev_air = info["feet_air_time"]
     air_time = prev_air + self.dt  # time in the air including this step
     first_contact = (prev_air > 0) & contact
@@ -391,9 +462,14 @@ class G1Env:
 
     # --- termination -------------------------------------------------------
     up_z = gm.quat_rotate(d.qpos[3:7], jnp.array([0.0, 0.0, 1.0]))[2]
-    fell = (d.qpos[2] < cfg.min_base_height) | (up_z < cfg.max_tilt_cos)
+    rel_z = d.qpos[2] - self.ground_height(d.qpos[0], d.qpos[1])
+    fell = (rel_z < cfg.min_base_height) | (up_z < cfg.max_tilt_cos)
     fell = fell | ~jnp.all(jnp.isfinite(d.qpos)) | ~jnp.all(jnp.isfinite(d.qvel))
     timeout = info["step"] >= cfg.episode_length
+    if self._terrain_enabled:
+      hx, hy = self._terrain.half_size[0], self._terrain.half_size[1]
+      oob = (jnp.abs(d.qpos[0]) > hx - 0.5) | (jnp.abs(d.qpos[1]) > hy - 0.5)
+      timeout = timeout | oob
     done = fell | timeout
 
     # --- reward --------------------------------------------------------------
@@ -415,10 +491,12 @@ class G1Env:
     metrics = self._metrics(terms, info["ep_return"], info["step"].astype(jnp.float32),
                             fell.astype(jnp.float32), f_done)
     metrics["debug/dr_level"] = info["dr_level"]
+    metrics["debug/terrain_level"] = info["terrain_level"]
     metrics["debug/pushes"] = push.astype(jnp.float32)
 
     # --- auto-reset ------------------------------------------------------------
-    d_new, info_new, k_obs2 = self._fresh_episode(d, k_reset, info["dr_level"])
+    d_new, info_new, k_obs2 = self._fresh_episode(
+        d, k_reset, info["dr_level"], info["terrain_level"])
     frame_new, priv_new = self._observe(d_new, info_new, k_obs2)
     obs_new = stack_frames(frame_new, None, self.history)
     d = sim.tree_where(done, d_new, d)

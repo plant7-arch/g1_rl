@@ -5,6 +5,8 @@ from __future__ import annotations
 import dataclasses
 import os
 
+from g1_rl.terrain import TerrainConfig
+
 PACKAGE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ASSETS_DIR = os.path.join(PACKAGE_ROOT, "assets")
 
@@ -24,6 +26,8 @@ class SimConfig:
   ls_iterations: int | None = None
   home_key: str = "knees_bent"
   action_scale: float = 0.25
+  # Shared procedural heightfield (disabled by default for flat-plane compat).
+  terrain: TerrainConfig = dataclasses.field(default_factory=TerrainConfig)
 
   @property
   def n_substeps(self) -> int:
@@ -76,6 +80,7 @@ def _default_weights():
       "gait_contact": 0.5,  # stance/swing pattern matches the clock
       "feet_air_time": 1.0,  # reward steps of a reasonable duration (on touchdown)
       "feet_slip": -0.25,  # horizontal speed of feet in contact
+      "feet_stumble": 0.0,  # enabled on rough terrain (e.g. -2.0)
       "feet_flat": -2.0,  # tilted soles while in contact
       "feet_distance": -30.0,  # feet closer than min_feet_distance (sideways; v0.9: -10 -> -30)
       "self_collision": -1.0,  # (v0.9) robot-robot contact pairs in penetration (legs, arms/torso)
@@ -124,6 +129,7 @@ class RewardConfig:
   base_height_target: float = 0.74  # m, pelvis; the bent-knee pose stands at ~0.74-0.75
   swing_height: float = 0.08  # m, peak foot clearance commanded by the gait clock
   feet_phase_sigma: float = 0.005
+  stumble_speed: float = 0.35  # m/s; horizontal foot speed threshold in contact
   air_time_target: float = 0.2  # s (v1.0.1: 0.3 -> 0.2; swing half-cycle at 1.5 Hz is 0.33 s)
   air_time_max_bonus: float = 0.2  # s; cap so the policy cannot farm long hops
   # Zero command but base faster than this (m/s, horizontal): the feet follow the
@@ -238,6 +244,10 @@ class PPOConfig:
   # domain-randomisation curriculum (level 0 = nominal robot, 1 = full ranges)
   dr_level_start: float = 0.0
   dr_level_step: float = 0.02  # added after each iteration that meets both criteria below
+  # terrain difficulty curriculum (used when running with rough terrain)
+  terrain_curriculum: bool = False
+  terrain_level_start: float = 0.0
+  terrain_level_step: float = 0.02
   curriculum_tracking: float = 0.6  # tracking_lin_vel reward (broad kernel) >= this fraction of its max
   curriculum_survival_steps: float = 800.0  # falls rarer than once per this many env steps
   # Early-abort guard (v1.0.1): stop at this iteration if still stuck standing still (0 = off).
@@ -281,7 +291,61 @@ PRESETS = {
         warm_start_lr=1e-4,
         collapse_check_iter=0,
     ),
+    # Warm-start fine-tune on uneven jagged terrain (~4-5 h for 200M steps on 2xT4):
+    # keeps DR at 1.0 from iteration 0 and ramps terrain_level 0 -> 1.
+    "rough_finetune": PPOConfig(
+        total_env_steps=200e6,
+        entropy_coef=0.003,
+        bound_coef=1.5,
+        bound_margin=0.90,
+        dr_level_start=1.0,
+        terrain_curriculum=True,
+        terrain_level_start=0.0,
+        terrain_level_step=0.02,
+        critic_warmup_iters=40,
+        warm_start_std=0.30,
+        warm_start_lr=1e-4,
+        collapse_check_iter=0,
+    ),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
                        log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
 }
+
+
+def rough_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
+  """Environment config for Stage 1 rough-terrain training (blind actor + critic height scan).
+
+  Flat-plane ``EnvConfig()`` defaults remain untouched.
+  """
+  t_cfg = TerrainConfig(enabled=True, **terrain_overrides)
+  sim_cfg = SimConfig(
+      xml_path=os.path.join(ASSETS_DIR, "scene_mjx_rough.xml"),
+      eval_xml_path=os.path.join(ASSETS_DIR, "scene_rough.xml"),
+      terrain=t_cfg,
+  )
+  weights = _default_weights()
+  weights["feet_stumble"] = -2.0
+  weights["feet_flat"] = -0.4
+  weights["lin_vel_z"] = -0.25
+  rew_cfg = RewardConfig(
+      weights=weights,
+      swing_height=0.12,
+      feet_phase_sigma=0.008,
+      stumble_speed=0.35,
+  )
+  # Heightfield already includes real sloped+jagged tiles up to 12 deg.
+  dr_cfg = DomainRandConfig(slope_max_deg=5.0)
+  if sprint:
+    cmd_cfg = CommandConfig(lin_vel_x=(-0.6, 1.5))
+    gait_freq = (1.25, 1.8)
+  else:
+    cmd_cfg = CommandConfig()
+    gait_freq = (1.25, 1.5)
+  return EnvConfig(
+      sim=sim_cfg,
+      command=cmd_cfg,
+      reward=rew_cfg,
+      dr=dr_cfg,
+      gait_freq=gait_freq,
+  )

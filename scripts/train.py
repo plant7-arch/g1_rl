@@ -28,7 +28,12 @@ from g1_rl import device  # noqa: E402
 
 def main():
   p = argparse.ArgumentParser()
-  p.add_argument("--preset", default="full", choices=["full", "finetune", "smoke"])
+  p.add_argument("--preset", default="full",
+                 choices=["full", "finetune", "rough_finetune", "smoke"])
+  p.add_argument("--terrain", default=None, choices=["flat", "rough"],
+                 help="terrain mode (defaults to rough for rough_finetune, else flat)")
+  p.add_argument("--sprint", action="store_true",
+                 help="enable wider sprint command and gait-freq range on rough terrain")
   p.add_argument("--platform", default="auto", choices=["auto", "gpu", "cpu"])
   p.add_argument("--run-name", default=None, help="default: <preset>_<date-time>")
   p.add_argument("--out-dir", default="outputs/runs")
@@ -37,6 +42,7 @@ def main():
                  help="warm start from an exported policy .npz (e.g. g1_walk_v4/policy_final.npz)")
   p.add_argument("--critic-warmup", type=int, default=None, help="iterations training only the critic")
   p.add_argument("--dr-level-start", type=float, default=None)
+  p.add_argument("--terrain-level-start", type=float, default=None)
   p.add_argument("--max-hours", type=float, default=None,
                  help="stop cleanly (checkpoint saved) before this much time; Kaggle: 11.5")
   p.add_argument("--total-steps", type=float, default=None, help="override total env steps")
@@ -48,17 +54,20 @@ def main():
   args = p.parse_args()
 
   rt = device.setup(args.platform)
-  from g1_rl.config import PRESETS
+  from g1_rl.config import PRESETS, EnvConfig, rough_env_config
   from g1_rl.trainer import train
 
   cfg = PRESETS[args.preset]
   over = {k: v for k, v in [("total_env_steps", args.total_steps), ("num_envs", args.num_envs),
                             ("seed", args.seed), ("critic_warmup_iters", args.critic_warmup),
-                            ("dr_level_start", args.dr_level_start)] if v is not None}
+                            ("dr_level_start", args.dr_level_start),
+                            ("terrain_level_start", args.terrain_level_start)] if v is not None}
   cfg = dataclasses.replace(cfg, **over)
+  terrain_mode = args.terrain or ("rough" if args.preset == "rough_finetune" else "flat")
+  env_cfg = rough_env_config(sprint=args.sprint) if terrain_mode == "rough" else EnvConfig()
   name = args.run_name or f"{args.preset}_{time.strftime('%Y%m%d_%H%M%S')}"
   video = args.video if args.video is not None else args.preset == "full"
-  summary = train(cfg, os.path.join(args.out_dir, name), rt, resume=args.resume,
+  summary = train(cfg, os.path.join(args.out_dir, name), rt, env_cfg=env_cfg, resume=args.resume,
                   max_hours=args.max_hours, video=video, stop_after=args.stop_after,
                   init_policy=args.init_policy)
   sys.exit(0 if summary["stopped"] != "diverged" else 1)

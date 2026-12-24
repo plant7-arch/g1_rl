@@ -44,6 +44,9 @@ def flat_to_tree(template, flat: dict):
   for path, ref in paths:
     k = _key_str(path)
     if k not in flat:
+      if k == "terrain_level":
+        leaves.append(np.asarray(ref))
+        continue
       raise KeyError(f"checkpoint is missing {k!r}")
     v = flat[k]
     if tuple(v.shape) != tuple(np.shape(ref)):

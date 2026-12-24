@@ -26,11 +26,13 @@ class VecEnv:
     """Per-env PRNG keys, already sharded (unsharded inputs would trigger a recompile)."""
     return parallel.put_batched(jax.random.split(jax.random.PRNGKey(seed), self.num_envs), self.mesh)
 
-  def reset(self, seed: int = 0, dr_level=None):
+  def reset(self, seed: int = 0, dr_level=None, terrain_level=None):
     """Batched reset. `dr_level` (scalar) defaults to the env config's level."""
     level = self.env.cfg.dr.level if dr_level is None else dr_level
+    t_level = 0.0 if terrain_level is None else terrain_level
     levels = parallel.put_batched(jnp.full((self.num_envs,), level, jnp.float32), self.mesh)
-    return self.reset_fn(self.keys(seed), levels)
+    t_levels = parallel.put_batched(jnp.full((self.num_envs,), t_level, jnp.float32), self.mesh)
+    return self.reset_fn(self.keys(seed), levels, t_levels)
 
   def step(self, state, actions):
     """One batched step. `state` is DONATED: its device buffers are reused for the

@@ -51,7 +51,10 @@ class RobotInfo:
 
 
 def load_mj_model(cfg: SimConfig = SimConfig(), xml_path: str | None = None) -> mujoco.MjModel:
+  from g1_rl import terrain  # noqa: PLC0415
   m = mujoco.MjModel.from_xml_path(xml_path or cfg.xml_path)
+  if cfg.terrain.enabled:
+    terrain.populate_model(m, cfg.terrain)
   if abs(m.opt.timestep - cfg.sim_dt) > 1e-12:
     m.opt.timestep = cfg.sim_dt
   if cfg.iterations is not None:

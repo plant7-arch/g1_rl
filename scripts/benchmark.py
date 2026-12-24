@@ -37,6 +37,9 @@ def parse_args():
                  help="env-step budgets to estimate training time for")
   p.add_argument("--overhead", type=float, default=1.3,
                  help="multiplier for obs/reward/DR + PPO update cost over raw sim")
+  p.add_argument("--terrain", default="flat", choices=["flat", "rough"],
+                 help="flat plane (default) or shared procedural hfield")
+  p.add_argument("--xml", default=None, help="optional override scene XML path")
   p.add_argument("--out", default="outputs/benchmark.json")
   return p.parse_args()
 
@@ -47,9 +50,14 @@ def build(rt, args, n_envs):
   import numpy as np
 
   from g1_rl import parallel, robot, sim
-  from g1_rl.config import SimConfig
+  from g1_rl.config import ASSETS_DIR, SimConfig, TerrainConfig
 
-  cfg = SimConfig(impl=args.impl)
+  if args.terrain == "rough":
+    xml = args.xml or os.path.join(ASSETS_DIR, "scene_mjx_rough.xml")
+    cfg = SimConfig(xml_path=xml, impl=args.impl, terrain=TerrainConfig(enabled=True))
+  else:
+    xml = args.xml or os.path.join(ASSETS_DIR, "scene_mjx.xml")
+    cfg = SimConfig(xml_path=xml, impl=args.impl)
   m = robot.load_mj_model(cfg)
   info = robot.robot_info(m, cfg.home_key)
   mx = robot.make_mjx_model(m, cfg)

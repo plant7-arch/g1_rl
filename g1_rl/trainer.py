@@ -98,14 +98,17 @@ def train(ppo_cfg: PPOConfig, run_dir: str, rt, env_cfg: EnvConfig = EnvConfig()
     ts, meta, path = checkpoint.load_checkpoint(resume, template)
     start_it = int(ts.iteration)
     print(f"resumed from {path} at iteration {start_it} "
-          f"(dr_level {float(ts.dr_level):.2f}, lr {float(ts.lr):.1e})")
+          f"(dr_level {float(ts.dr_level):.2f}, terrain_level {float(ts.terrain_level):.2f}, "
+          f"lr {float(ts.lr):.1e})")
   n_iters = ppo_cfg.num_iterations
   if start_it >= n_iters:
     print(f"nothing to do: checkpoint is at iteration {start_it} of {n_iters}")
   ts = parallel.put_replicated(ts, rt.mesh)
 
   venv = VecEnv(env, rt.mesh, ppo_cfg.num_envs)
-  env_state = venv.reset(seed=ppo_cfg.seed * 100_003 + start_it, dr_level=float(ts.dr_level))
+  env_state = venv.reset(seed=ppo_cfg.seed * 100_003 + start_it,
+                         dr_level=float(ts.dr_level),
+                         terrain_level=float(ts.terrain_level))
   step = ppo.make_train_step(env, ppo_cfg, rt.mesh)
 
   meta = {"g1_rl_version": g1_rl.__version__, "jax": jax.__version__, "runtime": rt.describe(),

@@ -434,6 +434,14 @@
         </div>
         <input id="payload" type="range" min="0" max="12" step="1" value="0" />
       </label>
+
+      <label>
+        <div class="row">
+          <span class="label-name">Terrain rough</span>
+          <span class="readout"><span id="rough-val">0.00</span><span class="unit">m</span></span>
+        </div>
+        <input id="rough" type="range" min="0" max="0.25" step="0.01" value="0.00" />
+      </label>
     </div>
 
     <div class="actions">
@@ -461,6 +469,7 @@
       <span class="key-item"><kbd>G</kbd> / <kbd>[]</kbd> slope</span>
       <span class="key-item"><kbd>B</kbd> / <kbd>-=</kbd> load</span>
       <span class="key-item"><kbd>Ctrl+Shift</kbd> rotate</span>
+      <span class="key-item"><kbd>T</kbd> terrain</span>
       <span class="key-item"><kbd>H</kbd> hide HUD</span>
     </div>
     <a class="repo-link" href="https://github.com/plant7-arch/g1_rl" target="_blank" rel="noopener">

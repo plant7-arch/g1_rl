@@ -38,6 +38,7 @@ class TrainState(NamedTuple):
   priv_stats: norm.RunningStats
   lr: jax.Array
   dr_level: jax.Array
+  terrain_level: jax.Array
   key: jax.Array
   iteration: jax.Array
 
@@ -51,6 +52,7 @@ def init_train_state(key, obs_size, priv_size, action_size, cfg: PPOConfig) -> T
       obs_stats=norm.init(obs_size), priv_stats=norm.init(priv_size),
       lr=jnp.asarray(cfg.learning_rate, jnp.float32),
       dr_level=jnp.asarray(cfg.dr_level_start, jnp.float32),
+      terrain_level=jnp.asarray(cfg.terrain_level_start, jnp.float32),
       key=k_state, iteration=jnp.zeros((), jnp.int32))
 
 
@@ -188,6 +190,8 @@ def make_train_step(env, cfg: PPOConfig, mesh):
     key, k_roll, k_perm = jax.random.split(ts.key, 3)
     train_policy = ts.iteration >= cfg.critic_warmup_iters  # warm start: critic first
     env_state = env.set_dr_level(env_state, ts.dr_level)
+    if cfg.terrain_curriculum:
+      env_state = env.set_terrain_level(env_state, ts.terrain_level)
 
     # ---- rollout ------------------------------------------------------------
     def env_step(carry, _):
@@ -250,9 +254,10 @@ def make_train_step(env, cfg: PPOConfig, mesh):
         "policy/std": jnp.exp(old_log_std).mean(),
         "value/explained_var": 1 - jnp.var(ret - values[:-1]) / (jnp.var(ret) + 1e-8),
         "curriculum/dr_level": ts.dr_level,
+        "curriculum/terrain_level": ts.terrain_level,
     })
     for k, v in msum.items():
-      if k.startswith(("reward/", "debug/")) and k not in ("debug/dr_level",):
+      if k.startswith(("reward/", "debug/")) and k not in ("debug/dr_level", "debug/terrain_level"):
         out[k] = v / steps
 
     # ---- curriculum: raise randomisation once the robot walks and rarely falls --
@@ -260,13 +265,18 @@ def make_train_step(env, cfg: PPOConfig, mesh):
     ok = ((track >= cfg.curriculum_tracking)
           & (msum["episode/fell"] / steps <= 1.0 / cfg.curriculum_survival_steps))
     dr_level = jnp.where(ok, jnp.minimum(ts.dr_level + cfg.dr_level_step, 1.0), ts.dr_level)
+    if cfg.terrain_curriculum:
+      terrain_level = jnp.where(
+          ok, jnp.minimum(ts.terrain_level + cfg.terrain_level_step, 1.0), ts.terrain_level)
+    else:
+      terrain_level = ts.terrain_level
     out["curriculum/tracking"] = track
     out["curriculum/tracking_yaw"] = (msum.get("reward/tracking_ang_vel", jnp.zeros(())) / steps
                                       / max(w_yaw, 1e-9))
 
     obs_stats = norm.update(obs_stats, traj["obs"])
     priv_stats = norm.update(priv_stats, traj["priv"])
-    ts = TrainState(params, opt, obs_stats, priv_stats, lr, dr_level, key, ts.iteration + 1)
+    ts = TrainState(params, opt, obs_stats, priv_stats, lr, dr_level, terrain_level, key, ts.iteration + 1)
     return ts, env_state, out
 
   rep = NamedSharding(mesh, P())

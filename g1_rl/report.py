@@ -81,14 +81,14 @@ def checks(summary, sim2sim):
 
 
 def write(out_dir: str, meta: dict, summary: dict | None, metrics: list | None,
-          sim2sim: dict | None) -> dict:
+          sim2sim: dict | None, rough_sim2sim: dict | None = None) -> dict:
   os.makedirs(out_dir, exist_ok=True)
   chk = checks(summary or {}, sim2sim or {})
   report = {"meta": meta, "checks": chk, "mjx_summary": summary, "sim2sim": sim2sim,
-            "mjx_scenarios": metrics}
+            "rough_sim2sim": rough_sim2sim, "mjx_scenarios": metrics}
   with open(os.path.join(out_dir, "report.json"), "w") as f:
     json.dump(report, f, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o))
-  md = _markdown(meta, chk, summary, sim2sim)
+  md = _markdown(meta, chk, summary, sim2sim, rough_sim2sim)
   with open(os.path.join(out_dir, "report.md"), "w") as f:
     f.write(md)
   if summary and metrics:
@@ -99,7 +99,7 @@ def write(out_dir: str, meta: dict, summary: dict | None, metrics: list | None,
   return report
 
 
-def _markdown(meta, chk, s, x) -> str:
+def _markdown(meta, chk, s, x, rough=None) -> str:
   L = [f"# Evaluation: {meta.get('policy')}", "",
        f"policy iteration {meta.get('iteration')}, {meta.get('env_steps', 0) / 1e6:.0f}M training steps · "
        f"{meta.get('runtime')} · obs noise {'on' if meta.get('obs_noise') else 'off'} · "
@@ -161,6 +161,13 @@ def _markdown(meta, chk, s, x) -> str:
       L.append(f"| {n} | " + " | ".join(row) + " |")
     L += [""] + [f"- **{lab}**: " + ", ".join(f"{k} {v}" for k, v in x[lab]["_model"].items())
                  for lab in labels]
+  if rough:
+    L += ["", "## Rough terrain sim-to-sim (full mesh CPU MuJoCo)", "",
+          "| scenario | survived | time alive (s) | lin vel err (m/s) |", "|---|---|---|---|"]
+    for k, r in rough.items():
+      if k.startswith("_"):
+        continue
+      L.append(f"| {k} | {_fmt(r.get('survived'))} | {_fmt(r.get('time_alive_s'))} | {_fmt(r.get('lin_vel_err'))} |")
   L.append("")
   return "\n".join(L)
 

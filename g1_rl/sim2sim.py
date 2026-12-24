@@ -40,8 +40,17 @@ def _yaw(q):
 class MujocoRunner:
 
   def __init__(self, xml_path: str, policy, use_policy_gains: bool = True,
-               gait_freq: float | None = None, overrides: dict | None = None):
+               gait_freq: float | None = None, overrides: dict | None = None,
+               terrain_cfg=None):
     self.m = mujoco.MjModel.from_xml_path(xml_path)
+    self._heights = None
+    self._half_size = None
+    if terrain_cfg is not None and terrain_cfg.enabled:
+      from g1_rl import terrain  # noqa: PLC0415
+      res = terrain.populate_model(self.m, terrain_cfg)
+      if res is not None:
+        self._heights = res[0]
+        self._half_size = (float(terrain_cfg.half_size_x), float(terrain_cfg.half_size_y))
     self.d = mujoco.MjData(self.m)
     self.policy = policy
     meta = policy.meta
@@ -76,18 +85,54 @@ class MujocoRunner:
     self.mass = float(self.m.body_subtreemass[self.m.body("pelvis").id])
     self.foot_bodies = [self.m.body(n).id for n in ("left_ankle_roll_link", "right_ankle_roll_link")]
     self.floor = mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    self.torso_id = self.m.body("torso_link").id
+    self._base_torso_mass = float(self.m.body_mass[self.torso_id])
+    self._base_torso_inertia = self.m.body_inertia[self.torso_id].copy()
+    self._base_subtreemass = self.m.body_subtreemass.copy()
     self.reset()
 
+  def _ground_z(self, x: float, y: float) -> float:
+    if self._heights is None:
+      return 0.0
+    h = self._heights
+    nrow, ncol = h.shape
+    hx, hy = self._half_size
+    dx, dy = (2.0 * hx) / (ncol - 1), (2.0 * hy) / (nrow - 1)
+    gx = float(np.clip((x + hx) / dx, 0.0, ncol - 1.0 - 1e-6))
+    gy = float(np.clip((y + hy) / dy, 0.0, nrow - 1.0 - 1e-6))
+    c0, r0 = int(math.floor(gx)), int(math.floor(gy))
+    c1, r1 = min(c0 + 1, ncol - 1), min(r0 + 1, nrow - 1)
+    u, v = gx - c0, gy - r0
+    h00, h10, h01, h11 = h[r0, c0], h[r0, c1], h[r1, c0], h[r1, c1]
+    if u >= v:
+      return float(h00 + (h10 - h00) * u + (h11 - h10) * v)
+    return float(h00 + (h11 - h01) * u + (h01 - h00) * v)
+
+  def set_payload(self, kg: float):
+    m1 = max(self._base_torso_mass + float(kg), 0.1 * self._base_torso_mass)
+    self.m.body_mass[self.torso_id] = m1
+    self.m.body_inertia[self.torso_id] = self._base_torso_inertia * (m1 / self._base_torso_mass)
+    self.m.body_subtreemass[:] = self._base_subtreemass
+    b = self.torso_id
+    while True:
+      self.m.body_subtreemass[b] += float(kg)
+      if b == 0:
+        break
+      b = int(self.m.body_parentid[b])
+
   # ------------------------------------------------------------------ episode
-  def reset(self, command=(0.0, 0.0, 0.0), yaw: float = 0.0):
+  def reset(self, command=(0.0, 0.0, 0.0), yaw: float = 0.0, xy=(0.0, 0.0), payload_kg: float = 0.0):
     m, d = self.m, self.d
     mujoco.mj_resetData(m, d)
-    d.qpos[0:3] = (0.0, 0.0, 0.8)
+    self.set_payload(payload_kg)
+    gz = self._ground_z(float(xy[0]), float(xy[1]))
+    d.qpos[0:3] = (float(xy[0]), float(xy[1]), gz + 1.0)
     d.qpos[3:7] = (math.cos(yaw / 2), 0, 0, math.sin(yaw / 2))
     d.qpos[self.qadr] = self.policy.home
     d.ctrl[self.act] = self.policy.home
     mujoco.mj_forward(m, d)
-    d.qpos[2] -= self._lowest_foot_point()
+    clearance = 0.005 if self._heights is not None else 0.0
+    d.qpos[2] -= (self._lowest_foot_point() - clearance)
     mujoco.mj_forward(m, d)
     self.command = np.asarray(command, np.float64)
     self.last_action = np.zeros(len(self.qadr))
@@ -100,7 +145,8 @@ class MujocoRunner:
     best = math.inf
     for g in range(self.m.ngeom):
       if self.m.geom_bodyid[g] in self.foot_bodies and self._collides_with_floor(g):
-        dist = mujoco.mj_geomDistance(self.m, self.d, g, self.floor, 1.0, None)
+        distmax = 0.35 if self._heights is not None else 1.0
+        dist = mujoco.mj_geomDistance(self.m, self.d, g, self.floor, distmax, None)
         best = min(best, dist)
     if not math.isfinite(best):
       raise RuntimeError("no colliding foot geoms found")
@@ -154,7 +200,8 @@ class MujocoRunner:
   def fallen(self) -> bool:
     q = self.d.qpos
     up_z = _quat_rotate(q[3:7], np.array([0.0, 0.0, 1.0]))[2]
-    return bool(q[2] < 0.5 or up_z < 0.5 or not np.all(np.isfinite(q)))
+    rel_z = float(q[2]) - self._ground_z(float(q[0]), float(q[1]))
+    return bool(rel_z < 0.5 or up_z < 0.5 or not np.all(np.isfinite(q)))
 
   def heading_velocity(self):
     q = self.d.qpos[3:7]
@@ -164,8 +211,9 @@ class MujocoRunner:
 
   # ------------------------------------------------------------------ scenario
   def run(self, command, seconds: float = 10.0, push_time: float | None = None,
-          push_vel=(0.0, 0.0), settle_s: float = 2.0, record_qpos: bool = False) -> dict:
-    self.reset(command)
+          push_vel=(0.0, 0.0), settle_s: float = 2.0, record_qpos: bool = False,
+          xy=(0.0, 0.0), payload_kg: float = 0.0) -> dict:
+    self.reset(command, xy=xy, payload_kg=payload_kg)
     steps = int(round(seconds / self.ctrl_dt))
     push_step = None if push_time is None else int(round(push_time / self.ctrl_dt))
     v_err, w_err, vx, power, qpos = [], [], [], [], []
@@ -235,3 +283,33 @@ def run_sim2sim(policy, models: dict, seconds: float = 10.0, video_dir: str | No
       res[name] = r
     results[label] = res
   return results
+
+
+# Rough-terrain CPU full-mesh scenarios: (name, cmd, push_t, push_v, xy, payload_kg)
+# Coordinates land inside jagged columns (cols 4-6 -> x in [-4, 8]) at rows 3, 6, 9.
+ROUGH_SIM2SIM_SCENARIOS = [
+    ("jagged mild (4 cm) walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, -6.0), 0.0),
+    ("jagged medium (8 cm) walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 6.0), 0.0),
+    ("jagged hard (12 cm) walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 0.0),
+    ("jagged hard + sprint 1.0", (1.0, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 0.0),
+    ("jagged hard + turn 0.6", (0.4, 0.0, 0.6), None, (0.0, 0.0), (2.0, 18.0), 0.0),
+    ("jagged hard + push 0.75", (0.5, 0.0, 0.0), 4.0, (0.0, 0.75), (2.0, 18.0), 0.0),
+    ("jagged hard + 12kg load", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 12.0),
+]
+
+
+def run_sim2sim_rough(policy, xml_path: str | None = None, seconds: float = 10.0,
+                      terrain_cfg=None) -> dict:
+  """Evaluate policy on full-mesh CPU MuJoCo jagged heightfield scenarios."""
+  import os  # noqa: PLC0415
+  from g1_rl.config import ASSETS_DIR, TerrainConfig  # noqa: PLC0415
+
+  t_cfg = terrain_cfg if terrain_cfg is not None else TerrainConfig(enabled=True)
+  xml = xml_path or os.path.join(ASSETS_DIR, "scene_rough.xml")
+  runner = MujocoRunner(xml, policy, terrain_cfg=t_cfg)
+  res = {"_model": {"xml": os.path.basename(xml), "timestep": runner.m.opt.timestep,
+                    "max_jagged_amp_m": t_cfg.max_jagged_amp}}
+  for name, cmd, push_t, push_v, xy, load in ROUGH_SIM2SIM_SCENARIOS:
+    res[name] = runner.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
+                           xy=xy, payload_kg=load)
+  return res

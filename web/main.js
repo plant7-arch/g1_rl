@@ -10,6 +10,8 @@ const statusEl = document.getElementById("status");
 const cmd = [0.6, 0.0, 0.0]; // [vx, vy, wz]
 let slopeDeg = 0;
 let payloadKg = 0;
+let roughAmp = 0;
+let roughAmpTarget = 0;
 let gravWorldUnit = [0, 0, -1];
 let pendingPush = null;
 let pushArrowUntil = 0;
@@ -29,7 +31,7 @@ async function mountAssets(mujoco) {
   mujoco.FS.mkdir("/working/assets");
 
   const [sceneXml, g1Xml] = await Promise.all([
-    fetch("./assets/scene.xml").then((r) => r.text()),
+    fetch("./assets/scene_rough.xml").then((r) => r.ok ? r.text() : fetch("./assets/scene.xml").then((r2) => r2.text())),
     fetch("./assets/g1.xml").then((r) => r.text()),
   ]);
   mujoco.FS.writeFile("/working/scene.xml", sceneXml);
@@ -180,6 +182,29 @@ function buildScene(model) {
   floor.receiveShadow = true;
   worldGroup.add(floor);
 
+  let floorRough = null;
+  if (model.nhfield > 0) {
+    const nrow = model.hfield_nrow[0];
+    const ncol = model.hfield_ncol[0];
+    const hx = model.hfield_size[0];
+    const hy = model.hfield_size[1];
+    const geo = new THREE.PlaneGeometry(2 * hx, 2 * hy, ncol - 1, nrow - 1);
+    const tex = makeGroundTexture(renderer);
+    tex.repeat.set(Math.round((2 * hx) / 0.8), Math.round((2 * hy) / 0.8));
+    floorRough = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.48,
+        metalness: 0.10,
+        flatShading: true,
+      })
+    );
+    floorRough.receiveShadow = true;
+    floorRough.visible = false;
+    worldGroup.add(floorRough);
+  }
+
   // Build Three.js meshes using MuJoCo material RGBA (black + metal)
   const geomMeshes = [];
   for (let g = 0; g < model.ngeom; g++) {
@@ -248,7 +273,7 @@ function buildScene(model) {
 
   return {
     renderer, scene, worldGroup, camera, controls,
-    geomMeshes, floor, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
+    geomMeshes, floor, floorRough, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
   };
 }
 
@@ -303,8 +328,87 @@ async function init() {
   const nSub = Math.max(1, Math.round(ctrl.dt / model.opt.timestep));
   const {
     renderer, scene, worldGroup, camera, controls,
-    geomMeshes, floor, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
+    geomMeshes, floor, floorRough, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
   } = buildScene(model);
+
+  const flatGeomId = mujoco.mj_name2id(model, 5, "floor_flat"); // 5 = mjOBJ_GEOM
+  const roughGeomId = mujoco.mj_name2id(model, 5, "floor_rough");
+  const hasHfield = model.nhfield > 0 && roughGeomId >= 0 && Boolean(floorRough);
+  let roughUnit = null;
+  let roughZMax = 0.25;
+  let roughWrapPeriod = 8.0;
+
+  if (hasHfield) {
+    const nrow = model.hfield_nrow[0];
+    const ncol = model.hfield_ncol[0];
+    const hx = model.hfield_size[0];
+    const hy = model.hfield_size[1];
+    roughZMax = model.hfield_size[2] || 0.25;
+    const dx = (2 * hx) / (ncol - 1);
+    const dy = (2 * hy) / (nrow - 1);
+    // Periodic 8.0 m tile (exact multiple of 0.10 m grid & 0.8 m checker)
+    const px = Math.max(1, Math.round(8.0 / dx));
+    const py = Math.max(1, Math.round(8.0 / dy));
+    roughWrapPeriod = px * dx;
+    const wx = (2 * Math.PI) / (px * dx);
+    const wy = (2 * Math.PI) / (py * dy);
+    let seed = 1337;
+    const rand = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      return seed / 4294967296;
+    };
+    const facetsTile = new Float32Array(py * px);
+    for (let i = 0; i < facetsTile.length; i++) facetsTile[i] = rand();
+
+    roughUnit = new Float32Array(nrow * ncol);
+    for (let r = 0; r < nrow; r++) {
+      const y = -hy + r * dy;
+      const tr = r % py;
+      for (let c = 0; c < ncol; c++) {
+        const x = -hx + c * dx;
+        const tc = c % px;
+        const ridges = 0.5 + 0.5 * Math.sin(2 * wx * x + wy * y) * Math.cos(2 * wy * y - wx * x);
+        const facets = facetsTile[tr * px + tc];
+        roughUnit[r * ncol + c] = Math.pow(Math.max(0, Math.min(1, 0.45 * ridges + 0.55 * facets)), 1.15);
+      }
+    }
+    const posAttr = floorRough.geometry.attributes.position;
+    for (let r = 0; r < nrow; r++) {
+      const meshRow = nrow - 1 - r;
+      for (let c = 0; c < ncol; c++) {
+        posAttr.setZ(meshRow * ncol + c, roughUnit[r * ncol + c]);
+      }
+    }
+    posAttr.needsUpdate = true;
+    floorRough.geometry.computeVertexNormals();
+  }
+
+  function applyRoughAmp(amp) {
+    roughAmp = hasHfield ? Math.max(0, Math.min(roughZMax, amp)) : 0;
+    const active = hasHfield && roughAmp > 1e-4;
+    if (flatGeomId >= 0) {
+      model.geom_contype[flatGeomId] = active ? 0 : 1;
+      model.geom_conaffinity[flatGeomId] = active ? 0 : 1;
+    }
+    if (roughGeomId >= 0) {
+      model.geom_contype[roughGeomId] = active ? 1 : 0;
+      model.geom_conaffinity[roughGeomId] = active ? 1 : 0;
+    }
+    if (active && roughUnit) {
+      // Scale hfield_data directly while keeping XML hfield_size[2] immutable for MuJoCo 3.3 WASM.
+      const scale = roughAmp / roughZMax;
+      const hf = model.hfield_data;
+      for (let i = 0; i < roughUnit.length; i++) hf[i] = roughUnit[i] * scale;
+      floorRough.scale.z = roughAmp;
+    }
+    floor.visible = !active;
+    if (floorRough) floorRough.visible = active;
+  }
+
+  function setRoughAmp(amp, immediate = false) {
+    roughAmpTarget = hasHfield ? Math.max(0, Math.min(0.25, amp)) : 0;
+    if (immediate) applyRoughAmp(roughAmpTarget);
+  }
 
   function applySlope(deg) {
     slopeDeg = Math.max(-9, Math.min(9, deg));
@@ -388,6 +492,8 @@ async function init() {
     }
     applySlope(slopeDeg);
     applyPayload(payloadKg);
+    setRoughAmp(roughAmpTarget, true);
+    if (roughAmp > 1e-4) data.qpos[2] = INIT_Z + roughAmp;
     mujoco.mj_forward(model, data);
     ctrl.reset();
     pushArrowUntil = 0;
@@ -395,6 +501,7 @@ async function init() {
     controls.target.set(0, 0, 0.75);
     camera.position.set(2.4, -2.2, 1.35);
   }
+  setRoughAmp(0, true);
   resetSim();
 
   // Wire UI sliders, presets & buttons
@@ -418,6 +525,8 @@ async function init() {
     document.getElementById("wz").value = cmd[2];
     document.getElementById("slope").value = slopeDeg;
     document.getElementById("payload").value = payloadKg;
+    const roughEl = document.getElementById("rough");
+    if (roughEl) roughEl.value = roughAmpTarget.toFixed(2);
 
     document.getElementById("vx-val").textContent = cmd[0].toFixed(2);
     document.getElementById("vy-val").textContent = cmd[1].toFixed(2);
@@ -425,6 +534,8 @@ async function init() {
     const roundedSlope = Math.round(slopeDeg);
     document.getElementById("slope-val").textContent = roundedSlope > 0 ? `+${roundedSlope}` : String(roundedSlope);
     document.getElementById("payload-val").textContent = String(Math.round(payloadKg));
+    const roughValEl = document.getElementById("rough-val");
+    if (roughValEl) roughValEl.textContent = roughAmpTarget.toFixed(2);
     updatePresetHighlights();
   };
 
@@ -617,6 +728,13 @@ async function init() {
   document.getElementById("btn-push").onclick = triggerPush;
   document.getElementById("btn-stop").onclick = () => { cmd[0] = cmd[1] = cmd[2] = 0; syncUI(); };
   document.getElementById("btn-reset").onclick = resetSim;
+  const roughInput = document.getElementById("rough");
+  if (roughInput) {
+    roughInput.addEventListener("input", (e) => {
+      setRoughAmp(parseFloat(e.target.value));
+      syncUI();
+    });
+  }
 
   const hudEl = document.getElementById("hud");
 
@@ -642,6 +760,7 @@ async function init() {
     else if (k === "3") { presetBtns.payload.click(); return; }
     else if (k === "4") { presetBtns.sprint.click(); return; }
     else if (k === "r" || k === "R") resetSim();
+    else if (k === "t" || k === "T") { setRoughAmp(roughAmpTarget > 0 ? 0 : 0.09); }
     else if (k === "h" || k === "H" || k === "Tab") { e.preventDefault(); hudEl.hidden = !hudEl.hidden; return; }
     else return;
     syncUI();
@@ -709,7 +828,28 @@ async function init() {
           data.xfrc_applied[bid * 6 + 5] = tz;
         }
       }
+      if (hasHfield && Math.abs(roughAmp - roughAmpTarget) > 1e-6) {
+        const maxDelta = 0.35 * ctrl.dt;
+        const delta = Math.max(-maxDelta, Math.min(maxDelta, roughAmpTarget - roughAmp));
+        applyRoughAmp(roughAmp + delta);
+      }
       for (let s = 0; s < nSub; s++) mujoco.mj_step(model, data);
+
+      if (roughAmp > 1e-4) {
+        const lim = 4.8;
+        const sx = data.qpos[0] > lim ? -roughWrapPeriod : (data.qpos[0] < -lim ? roughWrapPeriod : 0);
+        const sy = data.qpos[1] > lim ? -roughWrapPeriod : (data.qpos[1] < -lim ? roughWrapPeriod : 0);
+        if (sx !== 0 || sy !== 0) {
+          data.qpos[0] += sx;
+          data.qpos[1] += sy;
+          controls.target.x += sx;
+          controls.target.y += sy;
+          camera.position.x += sx;
+          camera.position.y += sy;
+          if (pert.active) { pert.refPos.x += sx; pert.refPos.y += sy; }
+          mujoco.mj_forward(model, data);
+        }
+      }
 
       const upZ = 1 - 2 * (q[1] * q[1] + q[2] * q[2]);
       if (data.qpos[2] < 0.45 || upZ < 0.4) resetSim();
@@ -733,8 +873,10 @@ async function init() {
     worldGroup.rotation.y = rad;
     worldGroup.position.set(px * (1 - Math.cos(rad)), 0, px * Math.sin(rad));
 
-    floor.position.x = Math.floor(px / 0.8) * 0.8;
-    floor.position.y = Math.floor(py / 0.8) * 0.8;
+    if (roughAmp <= 1e-4) {
+      floor.position.x = Math.floor(px / 0.8) * 0.8;
+      floor.position.y = Math.floor(py / 0.8) * 0.8;
+    }
     dir.position.set(px + 3, py - 3, 6);
     dir.target.position.set(px, py, 0);
 

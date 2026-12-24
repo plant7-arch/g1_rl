@@ -1,0 +1,38 @@
+<mujoco model="g1_29dof_rev_1_0 rough terrain scene">
+  <include file="g1.xml"/>
+
+  <!-- Fixes extent=2.0 m so fogstart/fogend map to 4 m .. 13 m, completely hiding the +/-20 m hfield edge -->
+  <statistic extent="2.0"/>
+
+  <visual>
+    <headlight diffuse="0.20 0.20 0.20" ambient="0.16 0.18 0.22" specular="0.15 0.15 0.15"/>
+    <rgba haze="0.424 0.537 0.627 1" fog="0.424 0.537 0.627 1"/>
+    <map fogstart="2.0" fogend="6.5" zfar="15" haze="0.85"/>
+    <global azimuth="140" elevation="-20"/>
+    <quality shadowsize="4096"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient"
+      rgb1="0.424 0.537 0.627" rgb2="0.424 0.537 0.627" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge"
+      rgb1="0.10 0.16 0.23" rgb2="0.03 0.07 0.12"
+      markrgb="0.24 0.31 0.39" width="300" height="300"/>
+    <!-- 50 repeats over 40 m = exact 0.8 m per checker tile (matches scene.xml and divides 8.0 m wrap period cleanly) -->
+    <material name="groundplane" texture="groundplane" texuniform="false"
+      texrepeat="50 50" reflectance="0" specular="0" shininess="0"/>
+    <material name="horizon_mat" texture="groundplane" texuniform="true"
+      texrepeat="1.25 1.25" reflectance="0" specular="0" shininess="0"/>
+    <!-- Populated at load time by g1_rl.terrain.populate_model() or deploy/run_mujoco.py -->
+    <hfield name="terrain" nrow="501" ncol="501" size="20 20 0.5 0.1"/>
+  </asset>
+
+  <worldbody>
+    <light pos="3 -3 6" dir="-0.4 0.4 -0.8" directional="true" mode="trackcom"
+      castshadow="true" diffuse="0.80 0.80 0.80" specular="0.40 0.40 0.40"/>
+    <!-- Visual-only infinite backdrop below the hfield so no horizon edge ever appears -->
+    <geom name="horizon" size="0 0 0.05" pos="0 0 -0.02" type="plane"
+      contype="0" conaffinity="0" material="horizon_mat"/>
+    <geom name="floor" type="hfield" hfield="terrain" pos="0 0 0" material="groundplane"/>
+  </worldbody>
+</mujoco>

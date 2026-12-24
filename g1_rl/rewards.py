@@ -132,6 +132,13 @@ def _feet_slip(i, c, cfg):
   return jnp.sum(jnp.sum(jnp.square(i.foot_vel_xy), -1) * i.contact)
 
 
+def _feet_stumble(i, c, cfg):
+  """Penalise horizontal foot speed above stumble_speed while in contact
+  (proxy for snagging/kicking the side of a jagged rock or step)."""
+  horiz_speed = jnp.linalg.norm(i.foot_vel_xy, axis=-1)
+  return jnp.sum((horiz_speed > cfg.stumble_speed).astype(jnp.float32) * i.contact)
+
+
 def _feet_flat(i, c, cfg):
   return jnp.sum((1.0 - i.foot_up_z) * i.contact)
 
@@ -208,7 +215,7 @@ TERMS = {
     "tracking_lin_vel": _tracking_lin_vel, "tracking_ang_vel": _tracking_ang_vel,
     "tracking_lin_vel_fine": _tracking_lin_vel_fine, "tracking_ang_vel_fine": _tracking_ang_vel_fine,
     "alive": _alive, "feet_phase": _feet_phase, "gait_contact": _gait_contact,
-    "feet_air_time": _feet_air_time, "feet_slip": _feet_slip, "feet_flat": _feet_flat,
+    "feet_air_time": _feet_air_time, "feet_slip": _feet_slip, "feet_stumble": _feet_stumble, "feet_flat": _feet_flat,
     "feet_distance": _feet_distance, "self_collision": _self_collision,
     "lin_vel_z": _lin_vel_z, "ang_vel_xy": _ang_vel_xy,
     "orientation": _orientation, "base_height": _base_height, "pose": _pose,

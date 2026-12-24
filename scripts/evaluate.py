@@ -44,6 +44,8 @@ def main():
   p.add_argument("--no-mjx", action="store_true")
   p.add_argument("--no-sim2sim", action="store_true")
   p.add_argument("--no-video", action="store_true")
+  p.add_argument("--rough", action="store_true",
+                 help="also run rough-terrain full-mesh CPU sim-to-sim suite")
   p.add_argument("--out", default=None)
   args = p.parse_args()
 
@@ -90,7 +92,23 @@ def main():
         video_scenarios=("forward 0.5", "walk, push left 0.5"), video_models=("full_model",))
     print(f"  done in {time.time() - t0:.0f}s")
 
-  rep = report.write(out, meta, summary, metrics, s2s)
+  want_rough = args.rough
+  if not want_rough and args.run:
+    cfg_json = os.path.join(args.run, "config.json")
+    if os.path.isfile(cfg_json):
+      import json
+      try:
+        want_rough = bool(json.load(open(cfg_json)).get("env", {}).get("sim", {}).get("terrain", {}).get("enabled", False))
+      except Exception:
+        pass
+  rough_s2s = None
+  if want_rough and not args.no_sim2sim:
+    t0 = time.time()
+    print("Rough-terrain sim-to-sim in CPU MuJoCo (full mesh + jagged hfield)...", flush=True)
+    rough_s2s = sim2sim.run_sim2sim_rough(pi, seconds=min(seconds, 10.0))
+    print(f"  done in {time.time() - t0:.0f}s")
+
+  rep = report.write(out, meta, summary, metrics, s2s, rough_sim2sim=rough_s2s)
   print()
   print(open(os.path.join(out, "report.md")).read())
   print(f"files in {out}: {sorted(os.listdir(out))}")
