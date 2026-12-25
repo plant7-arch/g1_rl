@@ -70,7 +70,7 @@ Steer the pretrained `v1.0.2` policy in real time, switch between 4 demo presets
 First [install `uv`](https://docs.astral.sh/uv/getting-started/installation/) if you don't have it yet (Python 3.10+):
 
 ```bash
-git clone [https://github.com/plant7-arch/g1_rl.git](https://github.com/plant7-arch/g1_rl.git) && cd g1_rl
+git clone https://github.com/plant7-arch/g1_rl.git && cd g1_rl
 uv venv && source .venv/bin/activate
 ```
 
