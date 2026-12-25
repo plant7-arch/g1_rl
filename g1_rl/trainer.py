@@ -43,15 +43,32 @@ def warm_start(ts, policy_npz: str, cfg: PPOConfig):
   new_net = []
   for i, layer in enumerate(net):
     w, b = a[f"layer{i}.w"], a[f"layer{i}.b"]
-    if w.shape != layer["w"].shape:
-      raise ValueError(f"{policy_npz}: layer {i} is {w.shape}, expected {layer['w'].shape} "
+    target_shape = tuple(layer["w"].shape)
+    if i == 0 and w.shape[0] < target_shape[0] and w.shape[1] == target_shape[1]:
+      # Zero-initialize newly appended input channels (e.g. 500 -> 581 height scan) so
+      # step-0 actions match the warm-start policy bit-for-bit.
+      w_pad = np.zeros(target_shape, dtype=w.dtype)
+      w_pad[:w.shape[0], :] = w
+      w = w_pad
+    elif w.shape != target_shape:
+      raise ValueError(f"{policy_npz}: layer {i} is {w.shape}, expected {target_shape} "
                        "(observation size or network changed?)")
     new_net.append({"w": jnp.asarray(w), "b": jnp.asarray(b)})
   log_std = jnp.full_like(ts.params["policy"]["log_std"], np.log(cfg.warm_start_std))
   log_std = jnp.clip(log_std, nets.LOG_STD_MIN, nets.LOG_STD_MAX)
   params = {**ts.params, "policy": {**ts.params["policy"], "net": new_net, "log_std": log_std}}
+  obs_mean = np.asarray(a["obs_mean"], dtype=np.float32)
+  obs_var = np.asarray(a["obs_var"], dtype=np.float32)
+  target_obs = int(ts.obs_stats.mean.shape[0])
+  if obs_mean.shape[0] < target_obs:
+    n_old = obs_mean.shape[0]
+    mean_pad = np.zeros((target_obs,), dtype=np.float32)
+    var_pad = np.full((target_obs,), 0.04, dtype=np.float32)  # std = 0.20 m for height scan
+    mean_pad[:n_old] = obs_mean
+    var_pad[:n_old] = obs_var
+    obs_mean, obs_var = mean_pad, var_pad
   # A large count keeps the loaded statistics nearly fixed: the policy was trained on them.
-  obs_stats = norm.RunningStats(jnp.asarray(a["obs_mean"]), jnp.asarray(a["obs_var"]),
+  obs_stats = norm.RunningStats(jnp.asarray(obs_mean), jnp.asarray(obs_var),
                                 jnp.asarray(1e8, jnp.float32))
   from g1_rl import optim
   return ts._replace(params=params, opt=optim.adam_init(params), obs_stats=obs_stats,

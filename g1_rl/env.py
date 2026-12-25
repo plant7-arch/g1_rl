@@ -138,8 +138,8 @@ class G1Env:
                                ("joint_vel", nu), ("last_act", nu), ("gait", 4)])
     self.frame_size = self.obs_layout["_size"]
     self.history = max(1, int(cfg.obs_history))
-    self.obs_size = self.frame_size * self.history
     self._terrain_enabled = bool(cfg.sim.terrain.enabled)
+    self._actor_scan = bool(cfg.sim.terrain.actor_height_scan)
     if self._terrain_enabled:
       self._terrain = terrain.make_terrain_data(cfg.sim.terrain)
       self._scan_grid = jnp.asarray(terrain.scan_grid_xy(cfg.sim.terrain), jnp.float32)
@@ -153,12 +153,15 @@ class G1Env:
                     ("height_scan", int(self._scan_grid.shape[0]))]
     else:
       self._terrain = None
-      self._scan_grid = None
+      self._scan_grid = (jnp.asarray(terrain.scan_grid_xy(cfg.sim.terrain), jnp.float32)
+                         if self._actor_scan else None)
       self._floor_geom_id = -1
       self._foot_geom_masks = None
       priv_parts = [("obs", self.frame_size), ("lin_vel", 3), ("height", 1),
                     ("contact", 2), ("foot_height", 2), ("air_time", 2),
                     ("act_force", nu), ("dr", self.dr.priv_size)]
+    self.scan_size = int(self._scan_grid.shape[0]) if self._actor_scan else 0
+    self.obs_size = self.frame_size * self.history + self.scan_size
     self.priv_layout = _layout(priv_parts)
     self.priv_obs_size = self.priv_layout["_size"]
 
@@ -225,6 +228,10 @@ class G1Env:
     gait = jnp.concatenate([jnp.cos(phase), jnp.sin(phase)])
     clean = jnp.concatenate([gyro, gravity, info["command"], jpos, jvel, info["last_act"], gait])
 
+    if self._actor_scan:
+      rng, k_scan = jax.random.split(rng)
+    else:
+      k_scan = rng
     n = self.cfg.noise
     scale = jnp.concatenate([
         jnp.full(3, n.gyro), jnp.full(3, n.gravity), jnp.zeros(3),
@@ -246,12 +253,24 @@ class G1Env:
         clean, lin_vel, rel_h, info["contact"].astype(jnp.float32), fh,
         info["feet_air_time"], d.actuator_force / self._torque_limit,
         self.dr.privileged(info["dr"], info["push_vel"])]
+    rel_scan = None
     if self._terrain_enabled:
       yaw = gm.quat_to_yaw(quat)
       h_scan = terrain.sample_height_grid(self._terrain, q[0:2], yaw, self._scan_grid)
       rel_scan = jnp.clip(q[2] - h_scan - self.cfg.reward.base_height_target, -1.0, 1.0)
       parts.append(rel_scan)
+    elif self._actor_scan:
+      h_scan = jnp.zeros((self.scan_size,), jnp.float32)
+      rel_scan = jnp.clip(q[2] - h_scan - self.cfg.reward.base_height_target, -1.0, 1.0)
     priv = jnp.concatenate(parts)
+    if self._actor_scan:
+      scan_noise = self.cfg.sim.terrain.scan_noise * n.level
+      actor_scan = jnp.clip(
+          rel_scan + info["scan_bias"]
+          + scan_noise * jax.random.uniform(k_scan, rel_scan.shape, minval=-1.0, maxval=1.0),
+          -1.0, 1.0,
+      )
+      return (jnp.nan_to_num(noisy), jnp.nan_to_num(actor_scan)), jnp.nan_to_num(priv)
     return jnp.nan_to_num(noisy), jnp.nan_to_num(priv)
 
   def _fresh_episode(self, d, rng, dr_level, terrain_level=0.0):
@@ -320,6 +339,11 @@ class G1Env:
         "push_vel": jnp.zeros(2),  # last applied kick, decaying (critic only)
     }
     info["push_timer"], info["push_kick"] = self.dr.sample_push(ks[9], dr_level)
+    if self._actor_scan:
+      b_max = cfg.sim.terrain.scan_bias * jnp.asarray(dr_level, jnp.float32) * (1.0 if cfg.noise.level > 0 else 0.0)
+      info["scan_bias"] = jax.random.uniform(
+          jax.random.fold_in(ks[7], 1), (), minval=-b_max, maxval=b_max
+      )
     return d, info, ks[7]
 
   def _self_contacts(self, d):
@@ -377,12 +401,20 @@ class G1Env:
               "episode/fell": fell * done, "episode/count": done})
     return m
 
+  def _stack_obs(self, frame_or_pair, prev_obs=None):
+    if self._actor_scan:
+      frame, actor_scan = frame_or_pair
+      prop_size = self.frame_size * self.history
+      prev_prop = None if prev_obs is None else prev_obs[:prop_size]
+      return jnp.concatenate([stack_frames(frame, prev_prop, self.history), actor_scan])
+    return stack_frames(frame_or_pair, prev_obs, self.history)
+
   # ---------------------------------------------------------------- public API
   def refresh_obs(self, state: "State", rng) -> "State":
     """Recompute observations after editing `state.info` (e.g. an evaluation setting a
     command after reset), so the next action already sees the edit. Per env."""
     frame, priv = self._observe(self.packer.unpack(state.data), state.info, rng)
-    return state._replace(obs=stack_frames(frame, None, self.history), priv_obs=priv)
+    return state._replace(obs=self._stack_obs(frame, None), priv_obs=priv)
 
   @staticmethod
   def set_dr_level(state: "State", level) -> "State":
@@ -408,7 +440,7 @@ class G1Env:
     d = sim.init_data(self.mx, jnp.asarray(self._home_q), jnp.asarray(self._home_u))
     d, info, obs_rng = self._fresh_episode(d, rng, level, t_level)
     frame, priv = self._observe(d, info, obs_rng)
-    obs = stack_frames(frame, None, self.history)
+    obs = self._stack_obs(frame, None)
     zero = jnp.zeros(())
     terms = self._reward_terms(d, d, info, info["phase"], jnp.zeros(self.nu), info["contact"],
                                info["contact"] & False, info["feet_air_time"],
@@ -485,7 +517,7 @@ class G1Env:
     info["rng"] = rng
 
     frame, priv = self._observe(d, info, k_obs)
-    obs = stack_frames(frame, state.obs, self.history)
+    obs = self._stack_obs(frame, state.obs)
 
     f_done = done.astype(jnp.float32)
     metrics = self._metrics(terms, info["ep_return"], info["step"].astype(jnp.float32),
@@ -498,7 +530,7 @@ class G1Env:
     d_new, info_new, k_obs2 = self._fresh_episode(
         d, k_reset, info["dr_level"], info["terrain_level"])
     frame_new, priv_new = self._observe(d_new, info_new, k_obs2)
-    obs_new = stack_frames(frame_new, None, self.history)
+    obs_new = self._stack_obs(frame_new, None)
     d = sim.tree_where(done, d_new, d)
     info = sim.tree_where(done, info_new, info)
     obs = jnp.where(done, obs_new, obs)

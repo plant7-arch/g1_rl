@@ -24,7 +24,12 @@ export class Controller {
     this.gaitFreq = 0.5 * (f0 + f1);
     this.history = Number(meta.history ?? 1);
     this.frameSize = Number(meta.frame_size ?? meta.obs_size);
-    this.obsSize = this.frameSize * this.history;
+    this.scanSize = Number(meta.scan_size ?? 0);
+    this.scanX = meta.scan_x ?? null;
+    this.scanY = meta.scan_y ?? null;
+    this.baseHeightTarget = Number(meta.base_height_target ?? 0.74);
+    this.propSize = this.frameSize * this.history;
+    this.obsSize = this.propSize + this.scanSize;
     this.reset();
   }
 
@@ -34,7 +39,7 @@ export class Controller {
     this.obs = null;
   }
 
-  async step(gyro, gravity, command, jointPos, jointVel) {
+  async step(gyro, gravity, command, jointPos, jointVel, heightScan = null) {
     const L = this.layout;
     const frame = new Float32Array(this.frameSize);
     frame.set(gyro, L.gyro[0]);
@@ -55,10 +60,17 @@ export class Controller {
       this.obs = new Float32Array(this.obsSize);
       for (let h = 0; h < this.history; h++) this.obs.set(frame, h * this.frameSize);
     } else if (this.history > 1) {
-      this.obs.copyWithin(this.frameSize, 0, this.obsSize - this.frameSize);
+      this.obs.copyWithin(this.frameSize, 0, this.propSize - this.frameSize);
       this.obs.set(frame, 0);
     } else {
       this.obs.set(frame, 0);
+    }
+    if (this.scanSize > 0) {
+      if (heightScan) {
+        this.obs.set(heightScan, this.propSize);
+      } else {
+        this.obs.fill(0, this.propSize, this.obsSize);
+      }
     }
 
     const tensor = new ort.Tensor("float32", this.obs, [1, this.obsSize]);

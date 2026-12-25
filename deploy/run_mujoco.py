@@ -59,6 +59,15 @@ class Controller:
     self.gait_freq = float(np.mean(m.get("gait_freq_range", [1.25, 1.5])))
     self.history = int(m.get("history", 1))
     self.frame_size = int(m.get("frame_size", m["obs_size"]))
+    self.scan_size = int(m.get("scan_size", 0))
+    self.base_height_target = float(m.get("base_height_target", 0.74))
+    if self.scan_size > 0:
+      sx = np.asarray(m["scan_x"], np.float64)
+      sy = np.asarray(m["scan_y"], np.float64)
+      xs, ys = np.meshgrid(sx, sy, indexing="ij")
+      self.scan_grid = np.stack([xs.ravel(), ys.ravel()], axis=-1)
+    else:
+      self.scan_grid = None
     print(f"policy: iteration {m.get('iteration')}, running on {self.session.get_providers()[0]}")
     self.reset()
 
@@ -67,7 +76,7 @@ class Controller:
     self.phase = np.array([0.0, math.pi])
     self.obs = None
 
-  def __call__(self, gyro, gravity, command, joint_pos, joint_vel):
+  def __call__(self, gyro, gravity, command, joint_pos, joint_vel, height_scan=None):
     """All inputs in the policy's joint order. Returns PD position targets (rad)."""
     L = self.layout
     obs = np.zeros(self.frame_size, np.float32)
@@ -78,7 +87,13 @@ class Controller:
     obs[L["gait"]] = np.concatenate([np.cos(self.phase), np.sin(self.phase)])
     self.obs = (np.tile(obs, self.history) if self.obs is None
                 else np.concatenate([obs, self.obs[:-self.frame_size]]) if self.history > 1 else obs)
-    action, targets = self.session.run(None, {"obs": self.obs[None]})
+    if self.scan_size > 0:
+      scan = (np.zeros(self.scan_size, np.float32) if height_scan is None
+              else np.asarray(height_scan, np.float32))
+      obs_in = np.concatenate([self.obs, scan])
+    else:
+      obs_in = self.obs
+    action, targets = self.session.run(None, {"obs": obs_in[None]})
     self.last_action = action[0].astype(np.float64)
     self.phase = (self.phase + 2 * math.pi * self.gait_freq * self.dt + math.pi) % (2 * math.pi) - math.pi
     return targets[0].astype(np.float64)
@@ -254,6 +269,22 @@ class Sim:
     return min(mujoco.mj_geomDistance(m, self.d, g, f, distmax, None)
                for g in range(m.ngeom) if m.geom_bodyid[g] in feet and touches_floor(g))
 
+  def height_scan(self):
+    if self.ctrl.scan_size <= 0 or self.ctrl.scan_grid is None:
+      return None
+    q = self.d.qpos
+    w, x, y, z = q[3:7]
+    yaw = math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y * y + z * z))
+    c, s = math.cos(yaw), math.sin(yaw)
+    bx, by, bz = float(q[0]), float(q[1]), float(q[2])
+    out = np.empty(self.ctrl.scan_size, np.float32)
+    for i, (gx, gy) in enumerate(self.ctrl.scan_grid):
+      wx = bx + c * gx - s * gy
+      wy = by + s * gx + c * gy
+      gz = self._ground_z(wx, wy)
+      out[i] = np.clip(bz - gz - self.ctrl.base_height_target, -1.0, 1.0)
+    return out
+
   def step(self, push=None):
     if self._hfield_id >= 0 and abs(self.rough_amp - self.rough_amp_target) > 1e-6:
       max_delta = 0.35 * self.ctrl.dt
@@ -270,6 +301,7 @@ class Sim:
         command=self.command,
         joint_pos=d.qpos[self.qadr],
         joint_vel=d.qvel[self.vadr],
+        height_scan=self.height_scan(),
     )
     d.ctrl[self.act] = targets
     if push is not None:

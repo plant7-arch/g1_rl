@@ -92,7 +92,7 @@ def main():
         video_scenarios=("forward 0.5", "walk, push left 0.5"), video_models=("full_model",))
     print(f"  done in {time.time() - t0:.0f}s")
 
-  want_rough = args.rough
+  want_rough = args.rough or int(pi.meta.get("scan_size", 0)) > 0
   if not want_rough and args.run:
     cfg_json = os.path.join(args.run, "config.json")
     if os.path.isfile(cfg_json):

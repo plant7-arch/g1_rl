@@ -441,6 +441,35 @@ async function init() {
     return (hasHfield && amp > 1e-4) ? sampleRoughCentered(x, y) * amp : 0;
   }
 
+  let scanGrid = null;
+  let scanBuf = null;
+  if (ctrl.scanSize > 0 && ctrl.scanX && ctrl.scanY) {
+    scanGrid = [];
+    for (let ix = 0; ix < ctrl.scanX.length; ix++) {
+      for (let iy = 0; iy < ctrl.scanY.length; iy++) {
+        scanGrid.push([ctrl.scanX[ix], ctrl.scanY[iy]]);
+      }
+    }
+    scanBuf = new Float32Array(ctrl.scanSize);
+  }
+
+  function computeHeightScan(q) {
+    if (!scanGrid || !scanBuf) return null;
+    const [w, x, y, z] = q;
+    const yaw = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const bx = data.qpos[0], by = data.qpos[1], bz = data.qpos[2];
+    for (let i = 0; i < scanGrid.length; i++) {
+      const [gx, gy] = scanGrid[i];
+      const wx = bx + c * gx - s * gy;
+      const wy = by + s * gx + c * gy;
+      const gz = sampleGroundZ(wx, wy);
+      const val = bz - gz - ctrl.baseHeightTarget;
+      scanBuf[i] = val < -1 ? -1 : val > 1 ? 1 : val;
+    }
+    return scanBuf;
+  }
+
   function applyRoughAmp(amp, trackRobot = false) {
     const prevAmp = roughAmp;
     roughAmp = hasHfield ? Math.max(0, Math.min(0.25, amp)) : 0;
@@ -861,7 +890,7 @@ async function init() {
         jp[i] = data.qpos[qadr[i]];
         jv[i] = data.qvel[vadr[i]];
       }
-      const targets = await ctrl.step(gyro, grav, cmd, jp, jv);
+      const targets = await ctrl.step(gyro, grav, cmd, jp, jv, computeHeightScan(q));
       for (let i = 0; i < act.length; i++) data.ctrl[act[i]] = targets[i];
       if (pendingPush) {
         data.qvel[0] += pendingPush[0];

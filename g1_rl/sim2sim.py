@@ -58,6 +58,15 @@ class MujocoRunner:
     self.obs_size = meta["obs_size"]
     self.history = int(meta.get("history", 1))  # frames stacked newest first (v0.9)
     self.frame_size = int(meta.get("frame_size", self.obs_size))
+    self.scan_size = int(meta.get("scan_size", 0))
+    self._base_height_target = float(meta.get("base_height_target", 0.74))
+    if self.scan_size > 0:
+      sx = np.asarray(meta["scan_x"], np.float64)
+      sy = np.asarray(meta["scan_y"], np.float64)
+      xs, ys = np.meshgrid(sx, sy, indexing="ij")
+      self._scan_grid = np.stack([xs.ravel(), ys.ravel()], axis=-1)
+    else:
+      self._scan_grid = None
     self.ctrl_dt = float(meta["ctrl_dt"])
     self.n_sub = max(1, round(self.ctrl_dt / self.m.opt.timestep))
     if abs(self.n_sub * self.m.opt.timestep - self.ctrl_dt) > 1e-9:
@@ -121,9 +130,12 @@ class MujocoRunner:
       b = int(self.m.body_parentid[b])
 
   # ------------------------------------------------------------------ episode
-  def reset(self, command=(0.0, 0.0, 0.0), yaw: float = 0.0, xy=(0.0, 0.0), payload_kg: float = 0.0):
+  def reset(self, command=(0.0, 0.0, 0.0), yaw: float = 0.0, xy=(0.0, 0.0),
+            payload_kg: float = 0.0, slope_deg: float = 0.0):
     m, d = self.m, self.d
     mujoco.mj_resetData(m, d)
+    rad = math.radians(float(slope_deg))
+    m.opt.gravity[:] = 9.81 * np.array([math.sin(rad), 0.0, -math.cos(rad)])
     self.set_payload(payload_kg)
     gz = self._ground_z(float(xy[0]), float(xy[1]))
     d.qpos[0:3] = (float(xy[0]), float(xy[1]), gz + 1.0)
@@ -158,6 +170,19 @@ class MujocoRunner:
       return True
     return bool((m.geom_contype[g] & m.geom_conaffinity[f]) or (m.geom_contype[f] & m.geom_conaffinity[g]))
 
+  def _height_scan(self) -> np.ndarray:
+    q = self.d.qpos
+    yaw = _yaw(q[3:7])
+    c, s = math.cos(yaw), math.sin(yaw)
+    bx, by, bz = float(q[0]), float(q[1]), float(q[2])
+    out = np.empty(self.scan_size, np.float32)
+    for i, (gx, gy) in enumerate(self._scan_grid):
+      wx = bx + c * gx - s * gy
+      wy = by + s * gx + c * gy
+      gz = self._ground_z(wx, wy)
+      out[i] = np.clip(bz - gz - self._base_height_target, -1.0, 1.0)
+    return out
+
   def observation(self) -> np.ndarray:
     """The policy input for this control step: the current frame + the previous ones.
     Call once per control step (it advances the history)."""
@@ -167,15 +192,20 @@ class MujocoRunner:
     else:
       obs = np.concatenate([f, self.obs_hist[:-self.frame_size]]) if self.history > 1 else f
     self.obs_hist = obs
+    if self.scan_size > 0:
+      return np.concatenate([obs, self._height_scan()])
     return obs
 
   def frame(self) -> np.ndarray:
     """One observation frame from the current state (same layout as the training env)."""
     d, L = self.d, self.layout
     q = d.qpos[3:7]
+    g_vec = self.m.opt.gravity
+    g_norm = float(np.linalg.norm(g_vec))
+    g_unit = g_vec / g_norm if g_norm > 1e-6 else np.array([0.0, 0.0, -1.0])
     obs = np.zeros(self.frame_size, np.float32)
     obs[L["gyro"]] = d.qvel[3:6]  # free-joint angular velocity is in the body frame
-    obs[L["gravity"]] = _quat_rotate_inverse(q, np.array([0.0, 0.0, -1.0]))
+    obs[L["gravity"]] = _quat_rotate_inverse(q, g_unit)
     obs[L["command"]] = self.command
     obs[L["joint_pos"]] = d.qpos[self.qadr] - self.policy.home
     obs[L["joint_vel"]] = d.qvel[self.vadr]
@@ -212,8 +242,8 @@ class MujocoRunner:
   # ------------------------------------------------------------------ scenario
   def run(self, command, seconds: float = 10.0, push_time: float | None = None,
           push_vel=(0.0, 0.0), settle_s: float = 2.0, record_qpos: bool = False,
-          xy=(0.0, 0.0), payload_kg: float = 0.0) -> dict:
-    self.reset(command, xy=xy, payload_kg=payload_kg)
+          xy=(0.0, 0.0), payload_kg: float = 0.0, slope_deg: float = 0.0) -> dict:
+    self.reset(command, xy=xy, payload_kg=payload_kg, slope_deg=slope_deg)
     steps = int(round(seconds / self.ctrl_dt))
     push_step = None if push_time is None else int(round(push_time / self.ctrl_dt))
     v_err, w_err, vx, power, qpos = [], [], [], [], []
@@ -298,12 +328,19 @@ ROUGH_SIM2SIM_SCENARIOS = [
 ]
 
 
+STAGE2_EXTRA_SCENARIOS = [
+    ("jagged extreme (20 cm) walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 0.0, 0.0),
+    ("slope 9 deg + push 0.75", (0.5, 0.0, 0.0), 4.0, (0.0, 0.75), (-14.0, -18.0), 0.0, 9.0),
+]
+
+
 def run_sim2sim_rough(policy, xml_path: str | None = None, seconds: float = 10.0,
                       terrain_cfg=None) -> dict:
   """Evaluate policy on full-mesh CPU MuJoCo jagged heightfield scenarios."""
   import os  # noqa: PLC0415
   from g1_rl.config import ASSETS_DIR, TerrainConfig  # noqa: PLC0415
 
+  is_stage2 = int(policy.meta.get("scan_size", 0)) > 0
   t_cfg = terrain_cfg if terrain_cfg is not None else TerrainConfig(enabled=True)
   xml = xml_path or os.path.join(ASSETS_DIR, "scene_rough.xml")
   runner = MujocoRunner(xml, policy, terrain_cfg=t_cfg)
@@ -312,4 +349,10 @@ def run_sim2sim_rough(policy, xml_path: str | None = None, seconds: float = 10.0
   for name, cmd, push_t, push_v, xy, load in ROUGH_SIM2SIM_SCENARIOS:
     res[name] = runner.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
                            xy=xy, payload_kg=load)
+  if is_stage2 and terrain_cfg is None:
+    t2_cfg = TerrainConfig(enabled=True, max_jagged_amp=0.20, max_step_height=0.14, max_slope_deg=14.0)
+    runner2 = MujocoRunner(xml, policy, terrain_cfg=t2_cfg)
+    for name, cmd, push_t, push_v, xy, load, slope in STAGE2_EXTRA_SCENARIOS:
+      res[name] = runner2.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
+                              xy=xy, payload_kg=load, slope_deg=slope)
   return res

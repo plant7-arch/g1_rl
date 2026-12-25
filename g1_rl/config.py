@@ -342,6 +342,24 @@ PRESETS = {
         warm_start_lr=1e-4,
         collapse_check_iter=0,
     ),
+    # Stage 2 exteroceptive height-scan actor (~3.9 h for 200M steps on 2xT4) warm-started
+    # from v1.1.2 (500 -> 581 obs via zero-initialized scan weights): climbs 9 deg slopes
+    # with pushes, traverses 20 cm jagged terrain, and keeps crisp flat/small commands.
+    "stage2_scan": PPOConfig(
+        total_env_steps=200e6,
+        entropy_coef=0.002,
+        bound_coef=1.5,
+        bound_margin=0.90,
+        symmetry_coef=1.0,
+        dr_level_start=1.0,
+        terrain_curriculum=True,
+        terrain_level_start=0.4,
+        terrain_level_step=0.02,
+        critic_warmup_iters=25,
+        warm_start_std=0.28,
+        warm_start_lr=1e-4,
+        collapse_check_iter=0,
+    ),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
                        log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
@@ -393,6 +411,55 @@ def rough_env_config(
   else:
     cmd_cfg = CommandConfig()
     gait_freq = (1.25, 1.5)
+  return EnvConfig(
+      sim=sim_cfg,
+      command=cmd_cfg,
+      reward=rew_cfg,
+      dr=dr_cfg,
+      gait_freq=gait_freq,
+  )
+
+
+def stage2_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
+  """Environment config for Stage 2 exteroceptive height-scan locomotion (581-dim actor)."""
+  t_defaults = dict(
+      enabled=True,
+      actor_height_scan=True,
+      max_jagged_amp=0.20,
+      max_step_height=0.14,
+      max_slope_deg=14.0,
+  )
+  t_defaults.update(terrain_overrides)
+  t_cfg = TerrainConfig(**t_defaults)
+  sim_cfg = SimConfig(
+      xml_path=os.path.join(ASSETS_DIR, "scene_mjx_rough.xml"),
+      eval_xml_path=os.path.join(ASSETS_DIR, "scene_rough.xml"),
+      terrain=t_cfg,
+  )
+  weights = _default_weights()
+  weights["feet_stumble"] = -2.0
+  weights["feet_flat"] = -0.4
+  weights["lin_vel_z"] = -0.25
+  weights["tracking_lin_vel"] = 3.0
+  weights["tracking_lin_vel_fine"] = 1.0
+  weights["tracking_ang_vel_fine"] = 1.4
+  pose_weights = _default_pose_weights()
+  pose_weights["hip_yaw"] = 0.3
+  rew_cfg = RewardConfig(
+      weights=weights,
+      pose_weights=pose_weights,
+      swing_height=0.14,
+      feet_phase_sigma=0.010,
+      stumble_speed=0.35,
+  )
+  # Full 9 deg gravity-tilted slopes on top of heightfield ramps so slopes + pushes are solid.
+  dr_cfg = DomainRandConfig(slope_max_deg=9.0)
+  cmd_cfg = CommandConfig(
+      lin_vel_x=(-0.6, 1.5) if sprint else (-0.6, 1.2),
+      small_prob=0.22,
+      pure_yaw_prob=0.18,
+  )
+  gait_freq = (1.25, 1.8) if sprint else (1.25, 1.6)
   return EnvConfig(
       sim=sim_cfg,
       command=cmd_cfg,

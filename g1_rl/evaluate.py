@@ -28,7 +28,7 @@ import numpy as np
 
 from g1_rl import math as gm
 from g1_rl import parallel
-from g1_rl.config import EnvConfig, NoiseConfig
+from g1_rl.config import EnvConfig, NoiseConfig, TerrainConfig
 from g1_rl.env import G1Env
 from g1_rl.vec_env import VecEnv
 
@@ -153,7 +153,18 @@ def run_mjx_suite(policy, rt, scenarios=None, seconds: float = 20.0, quick: bool
   """Run all scenarios in one batch. Returns (per-scenario metrics list, extras)."""
   scenarios = scenarios if scenarios is not None else build_suite(quick)
   steps = int(round(seconds / 0.02))
-  env = G1Env(eval_env_config(EnvConfig(), steps, obs_noise))
+  base_cfg = EnvConfig()
+  if int(policy.meta.get("scan_size", 0)) > 0:
+    t_kw = {"actor_height_scan": True}
+    if "scan_x" in policy.meta:
+      t_kw["scan_x"] = tuple(policy.meta["scan_x"])
+    if "scan_y" in policy.meta:
+      t_kw["scan_y"] = tuple(policy.meta["scan_y"])
+    base_cfg = dataclasses.replace(
+        base_cfg,
+        sim=dataclasses.replace(base_cfg.sim, terrain=TerrainConfig(**t_kw)),
+    )
+  env = G1Env(eval_env_config(base_cfg, steps, obs_noise))
   n_dev = rt.n_devices
   n = len(scenarios)
   n_pad = -(-n // n_dev) * n_dev

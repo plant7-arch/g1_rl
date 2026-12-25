@@ -45,6 +45,10 @@ class TerrainConfig:
   # Heading-aligned local scan offsets for critic height observations (9 x 9 = 81).
   scan_x: tuple = (-0.6, -0.425, -0.25, -0.075, 0.1, 0.275, 0.45, 0.625, 0.8)
   scan_y: tuple = (-0.5, -0.375, -0.25, -0.125, 0.0, 0.125, 0.25, 0.375, 0.5)
+  # Stage 2 exteroceptive actor height scan (off by default for flat/Stage 1 compat).
+  actor_height_scan: bool = False
+  scan_noise: float = 0.015  # m, per-point uniform half-width on actor scan
+  scan_bias: float = 0.02  # m, per-episode uniform vertical offset half-width
   seed: int = 0
 
 

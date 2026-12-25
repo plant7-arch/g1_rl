@@ -61,12 +61,24 @@ def stacked(perm, sign, frames: int):
   return (np.concatenate([perm + k * n for k in range(frames)]), np.tile(sign, frames))
 
 
+def scan_map(nx: int, ny: int):
+  """(perm, sign) for a flattened (nx, ny) heading-frame height scan mirrored across y=0."""
+  perm = np.array([ix * ny + (ny - 1 - iy) for ix in range(nx) for iy in range(ny)], dtype=np.int64)
+  sign = np.ones(nx * ny, dtype=np.float32)
+  return perm, sign
+
+
 def for_env(env):
   """(obs_perm, obs_sign, act_perm, act_sign) for a G1Env (whole stacked observation)."""
   m = env.mj_model
   axes = m.jnt_axis[m.actuator_trnid[:, 0]]
   jp, js = joint_map(env.robot.actuator_names, axes)
   op, os_ = stacked(*obs_map(env.obs_layout, jp, js), getattr(env, "history", 1))
+  if getattr(env, "scan_size", 0) > 0:
+    t_cfg = env.cfg.sim.terrain
+    sp, ss = scan_map(len(t_cfg.scan_x), len(t_cfg.scan_y))
+    op = np.concatenate([op, len(op) + sp])
+    os_ = np.concatenate([os_, ss])
   return op, os_, jp, js
 
 

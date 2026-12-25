@@ -131,6 +131,7 @@ def export_policy(path: str, ts, env, ppo_cfg, extra_meta: dict | None = None) -
       "obs_size": env.obs_size,
       "frame_size": int(getattr(env, "frame_size", env.obs_size)),  # v0.9: obs = history x frame
       "history": int(getattr(env, "history", 1)),
+      "scan_size": int(getattr(env, "scan_size", 0)),
       "action_size": env.action_size,
       "obs_layout": layout,
       "action_scale": [float(x) for x in env.action_scale],  # per joint (a scalar before v0.8)
@@ -143,6 +144,10 @@ def export_policy(path: str, ts, env, ppo_cfg, extra_meta: dict | None = None) -
                       "last_action(29), cos(phase)(2), sin(phase)(2)]; joint order = joint_names; "
                       "obs = the last `history` frames concatenated, newest first; obs_layout = one frame"),
   }
+  if int(getattr(env, "scan_size", 0)) > 0:
+    meta["scan_x"] = [float(x) for x in env.cfg.sim.terrain.scan_x]
+    meta["scan_y"] = [float(y) for y in env.cfg.sim.terrain.scan_y]
+    meta["base_height_target"] = float(env.cfg.reward.base_height_target)
   meta.update(extra_meta or {})
   _atomic_savez(path, arrays, meta)
   return path
