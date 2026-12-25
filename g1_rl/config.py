@@ -307,13 +307,31 @@ PRESETS = {
         warm_start_lr=1e-4,
         collapse_check_iter=0,
     ),
+    # Phase 1 rough polish (~2.9 h for 150M steps on 2xT4) warm-started from v1.1.0:
+    # starts at terrain_level=1.0, lowers entropy/std and raises symmetry to sharpen
+    # small-yaw tracking, 1.0 m/s sprint stability, and cut late-episode falls.
+    "rough_polish": PPOConfig(
+        total_env_steps=150e6,
+        entropy_coef=0.001,
+        bound_coef=1.5,
+        bound_margin=0.90,
+        symmetry_coef=1.0,
+        dr_level_start=1.0,
+        terrain_curriculum=True,
+        terrain_level_start=1.0,
+        terrain_level_step=0.02,
+        critic_warmup_iters=15,
+        warm_start_std=0.25,
+        warm_start_lr=1e-4,
+        collapse_check_iter=0,
+    ),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
                        log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
 }
 
 
-def rough_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
+def rough_env_config(sprint: bool = False, polish: bool = False, **terrain_overrides) -> EnvConfig:
   """Environment config for Stage 1 rough-terrain training (blind actor + critic height scan).
 
   Flat-plane ``EnvConfig()`` defaults remain untouched.
@@ -328,8 +346,14 @@ def rough_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
   weights["feet_stumble"] = -2.0
   weights["feet_flat"] = -0.4
   weights["lin_vel_z"] = -0.25
+  pose_weights = _default_pose_weights()
+  if polish:
+    weights["tracking_lin_vel"] = 3.0
+    weights["tracking_ang_vel_fine"] = 1.2
+    pose_weights["hip_yaw"] = 0.3
   rew_cfg = RewardConfig(
       weights=weights,
+      pose_weights=pose_weights,
       swing_height=0.12,
       feet_phase_sigma=0.008,
       stumble_speed=0.35,
@@ -339,6 +363,9 @@ def rough_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
   if sprint:
     cmd_cfg = CommandConfig(lin_vel_x=(-0.6, 1.5))
     gait_freq = (1.25, 1.8)
+  elif polish:
+    cmd_cfg = CommandConfig(lin_vel_x=(-0.6, 1.2))
+    gait_freq = (1.25, 1.6)
   else:
     cmd_cfg = CommandConfig()
     gait_freq = (1.25, 1.5)

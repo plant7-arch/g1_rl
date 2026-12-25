@@ -12,12 +12,12 @@
     <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3"
       markrgb="0.8 0.8 0.8" width="300" height="300"/>
     <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
-    <!-- 20 m x 20 m at 0.10 m spacing: fast WASM physics + smooth Three.js mesh -->
-    <hfield name="terrain" nrow="201" ncol="201" size="10 10 0.25 0.1"/>
+    <!-- 20 m x 20 m at 0.10 m spacing; z-span 0.30 m centered at z=0 via geom pos="0 0 -0.15" -->
+    <hfield name="terrain" nrow="201" ncol="201" size="10 10 0.30 0.1"/>
   </asset>
 
   <worldbody>
     <geom name="floor_flat" size="0 0 0.05" type="plane" contype="1" conaffinity="1" material="groundplane"/>
-    <geom name="floor_rough" type="hfield" hfield="terrain" pos="0 0 0" contype="1" conaffinity="1" priority="2" friction="0.6 0.005 0.0001" solref="0.004 1" solimp="0.95 0.99 0.001" material="groundplane"/>
+    <geom name="floor_rough" type="hfield" hfield="terrain" pos="0 0 -0.15" contype="1" conaffinity="1" priority="2" friction="0.6 0.005 0.0001" solref="0.008 1" solimp="0.9 0.95 0.001" material="groundplane"/>
   </worldbody>
 </mujoco>

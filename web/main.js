@@ -183,24 +183,29 @@ function buildScene(model) {
   worldGroup.add(floor);
 
   let floorRough = null;
+  let floorRoughGeo = null;
   if (model.nhfield > 0) {
-    const nrow = model.hfield_nrow[0];
-    const ncol = model.hfield_ncol[0];
-    const hx = model.hfield_size[0];
-    const hy = model.hfield_size[1];
-    const geo = new THREE.PlaneGeometry(2 * hx, 2 * hy, ncol - 1, nrow - 1);
+    const tilePeriod = 8.0;
+    const tileCells = 80; // 0.10 m cell spacing matching physics hfield
+    floorRoughGeo = new THREE.PlaneGeometry(tilePeriod, tilePeriod, tileCells, tileCells);
     const tex = makeGroundTexture(renderer);
-    tex.repeat.set(Math.round((2 * hx) / 0.8), Math.round((2 * hy) / 0.8));
-    floorRough = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({
-        map: tex,
-        roughness: 0.48,
-        metalness: 0.10,
-        flatShading: true,
-      })
-    );
-    floorRough.receiveShadow = true;
+    tex.repeat.set(Math.round(tilePeriod / 0.8), Math.round(tilePeriod / 0.8));
+    tex.offset.set(0.5, 0.5); // match floor's 125x125 checker phase at origin
+    const roughMat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.38,
+      metalness: 0.15,
+      flatShading: true,
+    });
+    floorRough = new THREE.Group();
+    for (let ky = -4; ky <= 4; ky++) {
+      for (let kx = -4; kx <= 4; kx++) {
+        const tile = new THREE.Mesh(floorRoughGeo, roughMat);
+        tile.position.set(kx * tilePeriod, ky * tilePeriod, 0);
+        tile.receiveShadow = true;
+        floorRough.add(tile);
+      }
+    }
     floorRough.visible = false;
     worldGroup.add(floorRough);
   }
@@ -273,7 +278,7 @@ function buildScene(model) {
 
   return {
     renderer, scene, worldGroup, camera, controls,
-    geomMeshes, floor, floorRough, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
+    geomMeshes, floor, floorRough, floorRoughGeo, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
   };
 }
 
@@ -328,24 +333,32 @@ async function init() {
   const nSub = Math.max(1, Math.round(ctrl.dt / model.opt.timestep));
   const {
     renderer, scene, worldGroup, camera, controls,
-    geomMeshes, floor, floorRough, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
+    geomMeshes, floor, floorRough, floorRoughGeo, dir, payloadMesh, pushArrow, perturbBox, perturbLine,
   } = buildScene(model);
 
   const flatGeomId = mujoco.mj_name2id(model, 5, "floor_flat"); // 5 = mjOBJ_GEOM
   const roughGeomId = mujoco.mj_name2id(model, 5, "floor_rough");
   const hasHfield = model.nhfield > 0 && roughGeomId >= 0 && Boolean(floorRough);
-  let roughUnit = null;
-  let roughZMax = 0.25;
+  let roughCentered = null;
+  let roughZMax = 0.30;
+  let roughZeroNorm = 0.5;
+  let roughMinCentered = -0.5;
+  let roughNrow = 0;
+  let roughNcol = 0;
+  let roughHx = 10.0;
+  let roughHy = 10.0;
   let roughWrapPeriod = 8.0;
 
   if (hasHfield) {
-    const nrow = model.hfield_nrow[0];
-    const ncol = model.hfield_ncol[0];
-    const hx = model.hfield_size[0];
-    const hy = model.hfield_size[1];
-    roughZMax = model.hfield_size[2] || 0.25;
-    const dx = (2 * hx) / (ncol - 1);
-    const dy = (2 * hy) / (nrow - 1);
+    roughNrow = model.hfield_nrow[0];
+    roughNcol = model.hfield_ncol[0];
+    roughHx = model.hfield_size[0];
+    roughHy = model.hfield_size[1];
+    roughZMax = model.hfield_size[2] || 0.30;
+    const roughZOffset = model.geom_pos[roughGeomId * 3 + 2] || 0;
+    roughZeroNorm = Math.max(0, Math.min(1, -roughZOffset / roughZMax));
+    const dx = (2 * roughHx) / (roughNcol - 1);
+    const dy = (2 * roughHy) / (roughNrow - 1);
     // Periodic 8.0 m tile (exact multiple of 0.10 m grid & 0.8 m checker)
     const px = Math.max(1, Math.round(8.0 / dx));
     const py = Math.max(1, Math.round(8.0 / dy));
@@ -360,31 +373,77 @@ async function init() {
     const facetsTile = new Float32Array(py * px);
     for (let i = 0; i < facetsTile.length; i++) facetsTile[i] = rand();
 
-    roughUnit = new Float32Array(nrow * ncol);
-    for (let r = 0; r < nrow; r++) {
-      const y = -hy + r * dy;
-      const tr = r % py;
-      for (let c = 0; c < ncol; c++) {
-        const x = -hx + c * dx;
-        const tc = c % px;
+    // Build one canonical periodic 8.0 m tile centered at zero mean, then sample identically
+    // into both the 20 m x 20 m MuJoCo hfield and the 72 m x 72 m Three.js visual tile mesh.
+    const tileRaw = new Float32Array(py * px);
+    let sum = 0;
+    for (let tr = 0; tr < py; tr++) {
+      const y = tr * dy;
+      for (let tc = 0; tc < px; tc++) {
+        const x = tc * dx;
         const ridges = 0.5 + 0.5 * Math.sin(2 * wx * x + wy * y) * Math.cos(2 * wy * y - wx * x);
         const facets = facetsTile[tr * px + tc];
-        roughUnit[r * ncol + c] = Math.pow(Math.max(0, Math.min(1, 0.45 * ridges + 0.55 * facets)), 1.15);
+        const v = Math.pow(Math.max(0, Math.min(1, 0.45 * ridges + 0.55 * facets)), 1.15);
+        tileRaw[tr * px + tc] = v;
+        sum += v;
       }
     }
-    const posAttr = floorRough.geometry.attributes.position;
-    for (let r = 0; r < nrow; r++) {
-      const meshRow = nrow - 1 - r;
-      for (let c = 0; c < ncol; c++) {
-        posAttr.setZ(meshRow * ncol + c, roughUnit[r * ncol + c]);
+    const mean = sum / tileRaw.length;
+    const tileCentered = new Float32Array(tileRaw.length);
+    roughMinCentered = 0;
+    for (let i = 0; i < tileRaw.length; i++) {
+      const v = tileRaw[i] - mean;
+      tileCentered[i] = v;
+      if (v < roughMinCentered) roughMinCentered = v;
+    }
+
+    const halfCol = Math.round(roughHx / dx);
+    const halfRow = Math.round(roughHy / dy);
+    roughCentered = new Float32Array(roughNrow * roughNcol);
+    for (let r = 0; r < roughNrow; r++) {
+      const tr = (((r - halfRow) % py) + py) % py;
+      for (let c = 0; c < roughNcol; c++) {
+        const tc = (((c - halfCol) % px) + px) % px;
+        roughCentered[r * roughNcol + c] = tileCentered[tr * px + tc];
+      }
+    }
+
+    const posAttr = floorRoughGeo.attributes.position;
+    const tileHalfC = Math.round(px / 2);
+    const tileHalfR = Math.round(py / 2);
+    for (let r = 0; r <= py; r++) {
+      const meshRow = py - r;
+      const tr = (((r - tileHalfR) % py) + py) % py;
+      for (let c = 0; c <= px; c++) {
+        const tc = (((c - tileHalfC) % px) + px) % px;
+        posAttr.setZ(meshRow * (px + 1) + c, tileCentered[tr * px + tc]);
       }
     }
     posAttr.needsUpdate = true;
-    floorRough.geometry.computeVertexNormals();
+    floorRoughGeo.computeVertexNormals();
   }
 
-  function applyRoughAmp(amp) {
-    roughAmp = hasHfield ? Math.max(0, Math.min(roughZMax, amp)) : 0;
+  function sampleRoughCentered(x, y) {
+    if (!roughCentered) return 0;
+    const u = ((x + roughHx) / (2 * roughHx)) * (roughNcol - 1);
+    const v = ((y + roughHy) / (2 * roughHy)) * (roughNrow - 1);
+    const c0 = Math.max(0, Math.min(roughNcol - 2, Math.floor(u)));
+    const r0 = Math.max(0, Math.min(roughNrow - 2, Math.floor(v)));
+    const fc = Math.max(0, Math.min(1, u - c0));
+    const fr = Math.max(0, Math.min(1, v - r0));
+    const i00 = r0 * roughNcol + c0;
+    const h0 = roughCentered[i00] * (1 - fc) + roughCentered[i00 + 1] * fc;
+    const h1 = roughCentered[i00 + roughNcol] * (1 - fc) + roughCentered[i00 + roughNcol + 1] * fc;
+    return h0 * (1 - fr) + h1 * fr;
+  }
+
+  function sampleGroundZ(x, y, amp = roughAmp) {
+    return (hasHfield && amp > 1e-4) ? sampleRoughCentered(x, y) * amp : 0;
+  }
+
+  function applyRoughAmp(amp, trackRobot = false) {
+    const prevAmp = roughAmp;
+    roughAmp = hasHfield ? Math.max(0, Math.min(0.25, amp)) : 0;
     const active = hasHfield && roughAmp > 1e-4;
     if (flatGeomId >= 0) {
       model.geom_contype[flatGeomId] = active ? 0 : 1;
@@ -394,20 +453,30 @@ async function init() {
       model.geom_contype[roughGeomId] = active ? 1 : 0;
       model.geom_conaffinity[roughGeomId] = active ? 1 : 0;
     }
-    if (active && roughUnit) {
-      // Scale hfield_data directly while keeping XML hfield_size[2] immutable for MuJoCo 3.3 WASM.
+    if (active && roughCentered) {
+      // Scale hfield_data around roughZeroNorm (z=0) while keeping XML hfield_size[2] immutable.
       const scale = roughAmp / roughZMax;
       const hf = model.hfield_data;
-      for (let i = 0; i < roughUnit.length; i++) hf[i] = roughUnit[i] * scale;
+      for (let i = 0; i < roughCentered.length; i++) {
+        const h = roughZeroNorm + roughCentered[i] * scale;
+        hf[i] = h < 0 ? 0 : h > 1 ? 1 : h;
+      }
       floorRough.scale.z = roughAmp;
     }
+    if (trackRobot && hasHfield && Math.abs(roughAmp - prevAmp) > 1e-7) {
+      // Keep the robot's height above the local terrain continuous so rising facets never impale planted feet.
+      const px = data.qpos[0], py = data.qpos[1];
+      const dz = sampleGroundZ(px, py, roughAmp) - sampleGroundZ(px, py, prevAmp);
+      if (Math.abs(dz) > 1e-6) data.qpos[2] += dz;
+    }
     floor.visible = !active;
+    floor.position.z = 0;
     if (floorRough) floorRough.visible = active;
   }
 
   function setRoughAmp(amp, immediate = false) {
     roughAmpTarget = hasHfield ? Math.max(0, Math.min(0.25, amp)) : 0;
-    if (immediate) applyRoughAmp(roughAmpTarget);
+    if (immediate) applyRoughAmp(roughAmpTarget, false);
   }
 
   function applySlope(deg) {
@@ -493,7 +562,7 @@ async function init() {
     applySlope(slopeDeg);
     applyPayload(payloadKg);
     setRoughAmp(roughAmpTarget, true);
-    if (roughAmp > 1e-4) data.qpos[2] = INIT_Z + roughAmp;
+    if (roughAmp > 1e-4) data.qpos[2] = INIT_Z + sampleGroundZ(0, 0, roughAmp) + 0.02;
     mujoco.mj_forward(model, data);
     ctrl.reset();
     pushArrowUntil = 0;
@@ -829,16 +898,20 @@ async function init() {
         }
       }
       if (hasHfield && Math.abs(roughAmp - roughAmpTarget) > 1e-6) {
-        const maxDelta = 0.35 * ctrl.dt;
+        const maxDelta = 0.75 * ctrl.dt;
         const delta = Math.max(-maxDelta, Math.min(maxDelta, roughAmpTarget - roughAmp));
-        applyRoughAmp(roughAmp + delta);
+        applyRoughAmp(roughAmp + delta, true);
       }
       for (let s = 0; s < nSub; s++) mujoco.mj_step(model, data);
 
-      if (roughAmp > 1e-4) {
+      // Keep robot inside +/-4.8 m at all times (flat or rough) so activating the hfield never teleports.
+      if (hasHfield) {
         const lim = 4.8;
-        const sx = data.qpos[0] > lim ? -roughWrapPeriod : (data.qpos[0] < -lim ? roughWrapPeriod : 0);
-        const sy = data.qpos[1] > lim ? -roughWrapPeriod : (data.qpos[1] < -lim ? roughWrapPeriod : 0);
+        let sx = 0, sy = 0;
+        while (data.qpos[0] + sx > lim) sx -= roughWrapPeriod;
+        while (data.qpos[0] + sx < -lim) sx += roughWrapPeriod;
+        while (data.qpos[1] + sy > lim) sy -= roughWrapPeriod;
+        while (data.qpos[1] + sy < -lim) sy += roughWrapPeriod;
         if (sx !== 0 || sy !== 0) {
           data.qpos[0] += sx;
           data.qpos[1] += sy;
@@ -852,7 +925,7 @@ async function init() {
       }
 
       const upZ = 1 - 2 * (q[1] * q[1] + q[2] * q[2]);
-      if (data.qpos[2] < 0.45 || upZ < 0.4) resetSim();
+      if (data.qpos[2] - sampleGroundZ(data.qpos[0], data.qpos[1]) < 0.45 || upZ < 0.4) resetSim();
       stepping = false;
     }
 
@@ -873,10 +946,8 @@ async function init() {
     worldGroup.rotation.y = rad;
     worldGroup.position.set(px * (1 - Math.cos(rad)), 0, px * Math.sin(rad));
 
-    if (roughAmp <= 1e-4) {
-      floor.position.x = Math.floor(px / 0.8) * 0.8;
-      floor.position.y = Math.floor(py / 0.8) * 0.8;
-    }
+    floor.position.x = Math.floor(px / 0.8) * 0.8;
+    floor.position.y = Math.floor(py / 0.8) * 0.8;
     dir.position.set(px + 3, py - 3, 6);
     dir.target.position.set(px, py, 0);
 
