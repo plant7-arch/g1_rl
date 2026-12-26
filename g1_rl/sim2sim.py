@@ -219,7 +219,8 @@ class MujocoRunner:
     targets = np.clip(self.policy.home + self.policy.action_scale * a, self.policy.lo, self.policy.hi)
     self.d.ctrl[self.act] = targets
     if push_vel is not None:
-      self.d.qvel[0:2] += push_vel
+      pv = np.asarray(push_vel, dtype=np.float64)
+      self.d.qvel[:len(pv)] += pv
     for _ in range(self.n_sub):
       mujoco.mj_step(self.m, self.d)
     self.last_action = a
@@ -240,23 +241,29 @@ class MujocoRunner:
     return _quat_rotate_inverse(hq, self.d.qvel[0:3])[:2], float(self.d.qvel[5])
 
   # ------------------------------------------------------------------ scenario
-  def run(self, command, seconds: float = 10.0, push_time: float | None = None,
+  def run(self, command, seconds: float = 10.0, push_time: float | tuple | None = None,
           push_vel=(0.0, 0.0), settle_s: float = 2.0, record_qpos: bool = False,
           xy=(0.0, 0.0), payload_kg: float = 0.0, slope_deg: float = 0.0) -> dict:
     self.reset(command, xy=xy, payload_kg=payload_kg, slope_deg=slope_deg)
     steps = int(round(seconds / self.ctrl_dt))
-    push_step = None if push_time is None else int(round(push_time / self.ctrl_dt))
+    if push_time is None:
+      push_steps = set()
+    elif isinstance(push_time, (tuple, list)):
+      push_steps = {int(round(pt / self.ctrl_dt)) for pt in push_time}
+    else:
+      push_steps = {int(round(push_time / self.ctrl_dt))}
+    first_push = min(push_steps) if push_steps else None
     v_err, w_err, vx, power, qpos = [], [], [], [], []
     fell_at = None
     for t in range(steps):
-      self.step(np.asarray(push_vel) if t == push_step else None)
+      self.step(np.asarray(push_vel) if t in push_steps else None)
       if record_qpos:
         qpos.append(self.d.qpos.copy())
       if self.fallen():
         fell_at = t
         break
       v, wz = self.heading_velocity()
-      in_window = t >= settle_s / self.ctrl_dt and (push_step is None or t < push_step)
+      in_window = t >= settle_s / self.ctrl_dt and (first_push is None or t < first_push)
       if in_window:
         v_err.append(np.linalg.norm(v - self.command[:2]))
         w_err.append(abs(wz - self.command[2]))
@@ -331,6 +338,11 @@ ROUGH_SIM2SIM_SCENARIOS = [
 STAGE2_EXTRA_SCENARIOS = [
     ("jagged extreme (20 cm) walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 0.0, 0.0),
     ("slope 9 deg + push 0.75", (0.5, 0.0, 0.0), 4.0, (0.0, 0.75), (-14.0, -18.0), 0.0, 9.0),
+    ("slope 9 deg + 3x 3D push 0.6", (0.5, 0.0, 0.0), (3.0, 4.0, 5.0), (0.0, 0.60, 0.25), (-14.0, -18.0), 0.0, 9.0),
+]
+
+STAGE2_MAX_ROUGH_SCENARIOS = [
+    ("jagged max (25 cm) walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 0.0, 0.0),
 ]
 
 
@@ -354,5 +366,10 @@ def run_sim2sim_rough(policy, xml_path: str | None = None, seconds: float = 10.0
     runner2 = MujocoRunner(xml, policy, terrain_cfg=t2_cfg)
     for name, cmd, push_t, push_v, xy, load, slope in STAGE2_EXTRA_SCENARIOS:
       res[name] = runner2.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
+                              xy=xy, payload_kg=load, slope_deg=slope)
+    t3_cfg = TerrainConfig(enabled=True, max_jagged_amp=0.25, max_step_height=0.18, max_slope_deg=15.0)
+    runner3 = MujocoRunner(xml, policy, terrain_cfg=t3_cfg)
+    for name, cmd, push_t, push_v, xy, load, slope in STAGE2_MAX_ROUGH_SCENARIOS:
+      res[name] = runner3.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
                               xy=xy, payload_kg=load, slope_deg=slope)
   return res

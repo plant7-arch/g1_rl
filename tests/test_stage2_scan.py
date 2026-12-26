@@ -22,6 +22,7 @@ from g1_rl.config import (
     SimConfig,
     TerrainConfig,
     rough_env_config,
+    stage2_brawler_env_config,
     stage2_env_config,
 )
 from g1_rl.env import G1Env
@@ -187,3 +188,35 @@ def test_stage2_policy_sim2sim_and_optional_onnx(s2_env, tmp_path):
     )
     assert "Traceback" not in res.stderr, res.stderr
     assert "policy: iteration" in res.stdout
+
+
+def test_stage2_brawler_config_spawn_bias_and_3d_push():
+  from g1_rl import terrain as terr
+  cfg = stage2_brawler_env_config()
+  assert cfg.sim.terrain.max_jagged_amp == pytest.approx(0.28)
+  assert cfg.sim.terrain.max_step_height == pytest.approx(0.18)
+  assert cfg.sim.terrain.min_spawn_row == 5
+  assert cfg.reward.swing_height == pytest.approx(0.18)
+  assert cfg.reward.weights["feet_flat"] == pytest.approx(-0.2)
+  assert cfg.reward.weights["orientation"] == pytest.approx(-2.5)
+  assert cfg.dr.slope_max_deg == pytest.approx(12.0)
+  assert cfg.dr.push_interval == (0.6, 3.0)
+  assert cfg.dr.push_vel_z == pytest.approx(0.50)
+  assert PRESETS["stage2_brawler"].total_env_steps == pytest.approx(150e6)
+
+  td = terr.make_terrain_data(cfg.sim.terrain)
+  keys = jax.random.split(jax.random.PRNGKey(99), 64)
+  xys = np.asarray(jax.vmap(lambda k: terr.sample_spawn_xy(td, k, 1.0))(keys))
+  # Rows 5..9 occupy y in [0, +20]; every sampled spawn must be in the upper half.
+  assert np.all(xys[:, 1] >= 0.0)
+
+  env = G1Env(cfg)
+  assert env.obs_size == 581
+  st = env.reset(jax.random.PRNGKey(0), dr_level=1.0, terrain_level=1.0)
+  info = dict(st.info)
+  info["push_timer"] = jnp.int32(1)
+  st = st._replace(info=info)
+  st2 = env.step(st, jnp.zeros(env.action_size))
+  assert st2.obs.shape == (581,)
+  assert np.all(np.isfinite(np.asarray(st2.obs)))
+  assert float(st2.metrics["debug/pushes"]) == 1.0

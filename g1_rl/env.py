@@ -172,6 +172,15 @@ class G1Env:
       return jnp.zeros_like(x)
     return terrain.sample_height(self._terrain, x, y)
 
+  def base_ground_height(self, x, y):
+    """5-point footprint-averaged ground height under the pelvis (smooths 25 cm spikes)."""
+    if not self._terrain_enabled:
+      return jnp.zeros_like(x)
+    r = 0.15
+    xs = jnp.stack([x, x + r, x - r, x, x])
+    ys = jnp.stack([y, y, y, y + r, y - r])
+    return jnp.mean(terrain.sample_height(self._terrain, xs, ys))
+
   def foot_heights(self, d):
     """Lowest point of each foot's collision capsules above local ground, (2,)."""
     pos = d.geom_xpos[self._foot_caps]  # (2,3,3)
@@ -248,7 +257,7 @@ class G1Env:
 
     lin_vel = gm.quat_rotate_inverse(quat, v[0:3])
     fh = self.foot_heights(d)
-    rel_h = (q[2] - self.ground_height(q[0], q[1]))[None]
+    rel_h = (q[2] - self.base_ground_height(q[0], q[1]))[None]
     parts = [
         clean, lin_vel, rel_h, info["contact"].astype(jnp.float32), fh,
         info["feet_air_time"], d.actuator_force / self._torque_limit,
@@ -372,7 +381,7 @@ class G1Env:
         lin_vel=gm.quat_rotate_inverse(heading, v[0:3]),
         ang_vel=v[3:6],
         gravity=gm.quat_rotate_inverse(quat, prev_info["dr"]["gravity_dir"]),
-        base_height=q[2] - self.ground_height(q[0], q[1]),
+        base_height=q[2] - self.base_ground_height(q[0], q[1]),
         joint_pos=q[self._qadr],
         joint_vel=v[self._vadr],
         joint_vel_prev=d_prev.qvel[self._vadr],
@@ -468,7 +477,12 @@ class G1Env:
     info["push_timer"] = info["push_timer"] - 1
     push = info["push_timer"] <= 0
     kick = info["push_kick"] * push
-    d_push = d_prev.replace(qvel=d_prev.qvel.at[0:2].add(kick))
+    if cfg.dr.push_vel_z > 0.0:
+      kz = jax.random.fold_in(k_push, 1)
+      vz = jax.random.uniform(kz, (), minval=-cfg.dr.push_vel_z, maxval=cfg.dr.push_vel_z) * info["dr_level"] * push
+      d_push = d_prev.replace(qvel=d_prev.qvel.at[0:2].add(kick).at[2].add(vz))
+    else:
+      d_push = d_prev.replace(qvel=d_prev.qvel.at[0:2].add(kick))
     next_timer, next_kick = self.dr.sample_push(k_push, info["dr_level"])
     info["push_timer"] = jnp.where(push, next_timer, info["push_timer"])
     info["push_kick"] = jnp.where(push, next_kick, info["push_kick"])
@@ -494,7 +508,7 @@ class G1Env:
 
     # --- termination -------------------------------------------------------
     up_z = gm.quat_rotate(d.qpos[3:7], jnp.array([0.0, 0.0, 1.0]))[2]
-    rel_z = d.qpos[2] - self.ground_height(d.qpos[0], d.qpos[1])
+    rel_z = d.qpos[2] - self.base_ground_height(d.qpos[0], d.qpos[1])
     fell = (rel_z < cfg.min_base_height) | (up_z < cfg.max_tilt_cos)
     fell = fell | ~jnp.all(jnp.isfinite(d.qpos)) | ~jnp.all(jnp.isfinite(d.qvel))
     timeout = info["step"] >= cfg.episode_length

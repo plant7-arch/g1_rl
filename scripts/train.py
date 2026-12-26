@@ -29,7 +29,7 @@ from g1_rl import device  # noqa: E402
 def main():
   p = argparse.ArgumentParser()
   p.add_argument("--preset", default="full",
-                 choices=["full", "finetune", "rough_finetune", "rough_polish", "rough_fine", "stage2_scan", "smoke"])
+                 choices=["full", "finetune", "rough_finetune", "rough_polish", "rough_fine", "stage2_scan", "stage2_brawler", "smoke"])
   p.add_argument("--terrain", default=None, choices=["flat", "rough"],
                  help="terrain mode (defaults to rough for rough_finetune, else flat)")
   p.add_argument("--sprint", action="store_true",
@@ -54,7 +54,7 @@ def main():
   args = p.parse_args()
 
   rt = device.setup(args.platform)
-  from g1_rl.config import PRESETS, EnvConfig, rough_env_config, stage2_env_config
+  from g1_rl.config import PRESETS, EnvConfig, rough_env_config, stage2_brawler_env_config, stage2_env_config
   from g1_rl.trainer import train
 
   cfg = PRESETS[args.preset]
@@ -63,8 +63,10 @@ def main():
                             ("dr_level_start", args.dr_level_start),
                             ("terrain_level_start", args.terrain_level_start)] if v is not None}
   cfg = dataclasses.replace(cfg, **over)
-  terrain_mode = args.terrain or ("rough" if args.preset in ("rough_finetune", "rough_polish", "rough_fine", "stage2_scan") else "flat")
-  if args.preset == "stage2_scan":
+  terrain_mode = args.terrain or ("rough" if args.preset in ("rough_finetune", "rough_polish", "rough_fine", "stage2_scan", "stage2_brawler") else "flat")
+  if args.preset == "stage2_brawler":
+    env_cfg = stage2_brawler_env_config(sprint=args.sprint)
+  elif args.preset == "stage2_scan":
     env_cfg = stage2_env_config(sprint=args.sprint)
   elif terrain_mode == "rough":
     env_cfg = rough_env_config(sprint=args.sprint, polish=(args.preset == "rough_polish"), fine=(args.preset == "rough_fine"))

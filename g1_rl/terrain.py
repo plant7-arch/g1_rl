@@ -49,6 +49,7 @@ class TerrainConfig:
   actor_height_scan: bool = False
   scan_noise: float = 0.015  # m, per-point uniform half-width on actor scan
   scan_bias: float = 0.02  # m, per-episode uniform vertical offset half-width
+  min_spawn_row: int = 0  # minimum tile row for spawn sampling (0 = full range)
   seed: int = 0
 
 
@@ -61,6 +62,7 @@ class TerrainData(NamedTuple):
   n_rows_tiles: int
   n_cols_tiles: int
   tile_margin: float
+  min_spawn_row: int = 0
 
 
 def scan_grid_xy(cfg: TerrainConfig) -> np.ndarray:
@@ -227,6 +229,7 @@ def make_terrain_data(cfg: TerrainConfig, heights: np.ndarray | None = None) -> 
       n_rows_tiles=int(cfg.n_rows_tiles),
       n_cols_tiles=int(cfg.n_cols_tiles),
       tile_margin=float(cfg.tile_margin),
+      min_spawn_row=int(cfg.min_spawn_row),
   )
 
 
@@ -293,7 +296,8 @@ def sample_spawn_xy(td: TerrainData, rng, terrain_level):
   # Sample uniformly in [0, level * max_row] so easier terrain stays in the mix.
   level_f = jnp.clip(terrain_level, 0.0, 1.0)
   row_hi = jnp.floor(level_f * max_row + 1e-6).astype(jnp.int32)
-  row = jax.random.randint(k_row, (), 0, row_hi + 1)
+  row_lo = jnp.minimum(jnp.int32(td.min_spawn_row), row_hi)
+  row = jax.random.randint(k_row, (), row_lo, row_hi + 1)
   col = jax.random.randint(k_col, (), 0, td.n_cols_tiles)
 
   tile_w = (2.0 * td.half_size[0]) / td.n_cols_tiles

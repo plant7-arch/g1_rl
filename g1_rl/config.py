@@ -161,6 +161,7 @@ class DomainRandConfig:
   latency_probs: tuple = (0.4, 0.2)
   push_interval: tuple = (5.0, 10.0)  # s between pushes
   push_velocity: tuple = (0.1, 1.0)  # m/s, horizontal base velocity kick, random direction (v0.9: max 0.6)
+  push_vel_z: float = 0.0  # m/s, vertical velocity kick half-width (3D push; 0 = horizontal only)
   # --- (v0.9) slopes and sensor imperfections -------------------------------------
   # A slope is simulated by tilting gravity: physically the same as an endless incline,
   # and the flat-floor contact and foot-height code stays exact in the floor's frame.
@@ -360,6 +361,23 @@ PRESETS = {
         warm_start_lr=1e-4,
         collapse_check_iter=0,
     ),
+    # Stage 2.1 extreme-roughness (0.25 m) & rapid 3D push-recovery polish (~2.9 h for 150M steps
+    # on 2xT4) warm-started from v2.0.0 (same 581-dim height-scan actor).
+    "stage2_brawler": PPOConfig(
+        total_env_steps=150e6,
+        entropy_coef=0.002,
+        bound_coef=1.5,
+        bound_margin=0.90,
+        symmetry_coef=1.0,
+        dr_level_start=1.0,
+        terrain_curriculum=True,
+        terrain_level_start=1.0,
+        terrain_level_step=0.02,
+        critic_warmup_iters=15,
+        warm_start_std=0.26,
+        warm_start_lr=1e-4,
+        collapse_check_iter=0,
+    ),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
                        log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
@@ -454,6 +472,64 @@ def stage2_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
   )
   # Full 9 deg gravity-tilted slopes on top of heightfield ramps so slopes + pushes are solid.
   dr_cfg = DomainRandConfig(slope_max_deg=9.0)
+  cmd_cfg = CommandConfig(
+      lin_vel_x=(-0.6, 1.5) if sprint else (-0.6, 1.2),
+      small_prob=0.22,
+      pure_yaw_prob=0.18,
+  )
+  gait_freq = (1.25, 1.8) if sprint else (1.25, 1.6)
+  return EnvConfig(
+      sim=sim_cfg,
+      command=cmd_cfg,
+      reward=rew_cfg,
+      dr=dr_cfg,
+      gait_freq=gait_freq,
+  )
+
+
+def stage2_brawler_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
+  """Stage 2.1 extreme-roughness (up to 0.28 m) + steep-slope (12 deg) + rapid 3D push config."""
+  t_defaults = dict(
+      enabled=True,
+      actor_height_scan=True,
+      max_jagged_amp=0.28,
+      max_step_height=0.18,
+      max_slope_deg=15.0,
+      min_spawn_row=5,
+  )
+  t_defaults.update(terrain_overrides)
+  t_cfg = TerrainConfig(**t_defaults)
+  sim_cfg = SimConfig(
+      xml_path=os.path.join(ASSETS_DIR, "scene_mjx_rough.xml"),
+      eval_xml_path=os.path.join(ASSETS_DIR, "scene_rough.xml"),
+      terrain=t_cfg,
+  )
+  weights = _default_weights()
+  weights["feet_stumble"] = -2.0
+  weights["feet_flat"] = -0.2
+  weights["lin_vel_z"] = -0.25
+  weights["orientation"] = -2.5
+  weights["tracking_lin_vel"] = 3.0
+  weights["tracking_lin_vel_fine"] = 1.0
+  weights["tracking_ang_vel_fine"] = 1.4
+  pose_weights = _default_pose_weights()
+  pose_weights["hip_yaw"] = 0.3
+  rew_cfg = RewardConfig(
+      weights=weights,
+      pose_weights=pose_weights,
+      swing_height=0.18,
+      feet_phase_sigma=0.014,
+      stumble_speed=0.35,
+      stand_recovery_speed=0.18,
+  )
+  # Match viewer/web rapid 3D click-pushes (0.4 s cooldown, +-0.45..0.55 m/s vz) and slopes past 9 deg.
+  dr_cfg = DomainRandConfig(
+      slope_prob=0.75,
+      slope_max_deg=12.0,
+      push_interval=(0.6, 3.0),
+      push_velocity=(0.2, 1.2),
+      push_vel_z=0.50,
+  )
   cmd_cfg = CommandConfig(
       lin_vel_x=(-0.6, 1.5) if sprint else (-0.6, 1.2),
       small_prob=0.22,
