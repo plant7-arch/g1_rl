@@ -42,6 +42,7 @@ class RewardInputs(NamedTuple):
   feet_lateral_distance: jax.Array  # () sideways distance between feet, heading frame
   self_contacts: jax.Array  # () robot-robot contact pairs in penetration
   fell: jax.Array  # () bool
+  local_roughness: jax.Array = 0.0  # () m, local ground peak-to-peak under height scan
 
 
 class RewardConsts(NamedTuple):
@@ -112,7 +113,10 @@ def _swing(i, cfg):
 
 
 def _feet_phase(i, c, cfg):
-  target = cfg.swing_height * jnp.maximum(jnp.sin(i.phase), 0.0) * _stepping(i, cfg)
+  sh = cfg.swing_height
+  if getattr(cfg, "swing_height_rough_gain", 0.0) > 0.0:
+    sh = jnp.clip(sh + cfg.swing_height_rough_gain * i.local_roughness, sh, cfg.swing_height_max)
+  target = sh * jnp.maximum(jnp.sin(i.phase), 0.0) * _stepping(i, cfg)
   err = jnp.sum(jnp.square(i.foot_height - target))
   return jnp.exp(-err / cfg.feet_phase_sigma)
 

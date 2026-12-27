@@ -220,3 +220,67 @@ def test_stage2_brawler_config_spawn_bias_and_3d_push():
   assert st2.obs.shape == (581,)
   assert np.all(np.isfinite(np.asarray(st2.obs)))
   assert float(st2.metrics["debug/pushes"]) == 1.0
+
+
+def test_stage2_allterrain_config_adaptive_swing_and_terrain():
+  """Stage 2.2 all-terrain preset covers full viewer combos and adaptive swing height."""
+  from g1_rl.config import PRESETS, stage2_allterrain_env_config
+  from g1_rl import rewards, terrain
+
+  assert "stage2_allterrain" in PRESETS
+  p_cfg = PRESETS["stage2_allterrain"]
+  assert p_cfg.total_env_steps == 250e6
+  assert p_cfg.terrain_level_start == 0.5
+  assert p_cfg.warm_start_std == 0.24
+
+  env_cfg = stage2_allterrain_env_config()
+  assert env_cfg.sim.terrain.viewer_jagged_layout is True
+  assert env_cfg.sim.terrain.max_jagged_amp == 0.22
+  assert env_cfg.sim.terrain.max_slope_deg == 6.0
+  assert env_cfg.sim.terrain.min_spawn_row == 0
+  assert env_cfg.dr.torso_payload == (-1.0, 14.0)
+  assert env_cfg.dr.slope_max_deg == 10.0
+  assert env_cfg.dr.push_vel_z == 0.35
+  assert env_cfg.command.lin_vel_x == (-0.6, 1.4)
+  assert env_cfg.reward.stand_recovery_speed == 0.25
+  assert env_cfg.reward.swing_height == 0.09
+  assert env_cfg.reward.swing_height_rough_gain == 0.45
+  assert env_cfg.reward.swing_height_max == 0.18
+
+  # Verify terrain generator builds clean 40% viewer-jagged layout with flat cols 0-1 intact.
+  heights, z_scale = terrain.generate_heightfield(env_cfg.sim.terrain)
+  assert heights.shape == (env_cfg.sim.terrain.nrow, env_cfg.sim.terrain.ncol)
+  assert z_scale > 0.0
+  # Flat column 0 stays zero across all rows.
+  col0_end = env_cfg.sim.terrain.ncol // env_cfg.sim.terrain.n_cols_tiles
+  assert np.allclose(heights[:, :col0_end], 0.0)
+
+  # Verify adaptive swing height: 0.09 m on flat (rough=0) vs 0.18 m on 0.20 m rough.
+  base_inp = dict(
+      command=jnp.array([0.5, 0.0, 0.0]),
+      lin_vel=jnp.array([0.5, 0.0, 0.0]),
+      ang_vel=jnp.zeros(3),
+      gravity=jnp.array([0.0, 0.0, -1.0]),
+      base_height=jnp.array(0.74),
+      joint_pos=jnp.zeros(29),
+      joint_vel=jnp.zeros(29),
+      joint_vel_prev=jnp.zeros(29),
+      torques=jnp.zeros(29),
+      action=jnp.zeros(29),
+      last_action=jnp.zeros(29),
+      foot_vel_xy=jnp.zeros((2, 2)),
+      foot_up_z=jnp.ones(2),
+      contact=jnp.array([False, True]),
+      first_contact=jnp.array([False, False]),
+      air_time=jnp.zeros(2),
+      phase=jnp.array([np.pi / 2.0, -np.pi / 2.0]),
+      feet_lateral_distance=jnp.array(0.24),
+      self_contacts=jnp.array(0.0),
+      fell=jnp.array(False),
+  )
+  inp_flat_match = rewards.RewardInputs(**base_inp, foot_height=jnp.array([0.09, 0.0]), local_roughness=jnp.array(0.0))
+  inp_rough_match = rewards.RewardInputs(**base_inp, foot_height=jnp.array([0.18, 0.0]), local_roughness=jnp.array(0.20))
+  inp_rough_low = rewards.RewardInputs(**base_inp, foot_height=jnp.array([0.09, 0.0]), local_roughness=jnp.array(0.20))
+  assert float(rewards._feet_phase(inp_flat_match, None, env_cfg.reward)) > 0.999
+  assert float(rewards._feet_phase(inp_rough_match, None, env_cfg.reward)) > 0.999
+  assert float(rewards._feet_phase(inp_rough_low, None, env_cfg.reward)) < 0.5

@@ -472,7 +472,7 @@ async function init() {
 
   function applyRoughAmp(amp, trackRobot = false) {
     const prevAmp = roughAmp;
-    roughAmp = hasHfield ? Math.max(0, Math.min(0.25, amp)) : 0;
+    roughAmp = hasHfield ? Math.max(0, Math.min(0.20, amp)) : 0;
     const active = hasHfield && roughAmp > 1e-4;
     if (flatGeomId >= 0) {
       model.geom_contype[flatGeomId] = active ? 0 : 1;
@@ -504,7 +504,7 @@ async function init() {
   }
 
   function setRoughAmp(amp, immediate = false) {
-    roughAmpTarget = hasHfield ? Math.max(0, Math.min(0.25, amp)) : 0;
+    roughAmpTarget = hasHfield ? Math.max(0, Math.min(0.20, amp)) : 0;
     if (immediate) applyRoughAmp(roughAmpTarget, false);
   }
 

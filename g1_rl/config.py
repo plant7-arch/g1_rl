@@ -128,6 +128,8 @@ class RewardConfig:
   tracking_fine_sigma: float = 0.05  # standing still when asked for 0.15 m/s keeps 64 %
   base_height_target: float = 0.74  # m, pelvis; the bent-knee pose stands at ~0.74-0.75
   swing_height: float = 0.08  # m, peak foot clearance commanded by the gait clock
+  swing_height_rough_gain: float = 0.0  # >0: adapt swing height to local terrain peak-to-peak
+  swing_height_max: float = 0.18  # m, cap when swing_height_rough_gain > 0
   feet_phase_sigma: float = 0.005
   stumble_speed: float = 0.35  # m/s; horizontal foot speed threshold in contact
   air_time_target: float = 0.2  # s (v1.0.1: 0.3 -> 0.2; swing half-cycle at 1.5 Hz is 0.33 s)
@@ -378,6 +380,24 @@ PRESETS = {
         warm_start_lr=1e-4,
         collapse_check_iter=0,
     ),
+    # Stage 2.2 all-terrain + full-combo preset (~4.9 h for 250M steps on 2xT4) warm-started
+    # from v2.0.0: smooth flat + 0.20 m viewer-matched jagged + +-9 deg slopes + 12 kg payload
+    # + sprint + repeated 3D pushes, with terrain-adaptive swing clearance.
+    "stage2_allterrain": PPOConfig(
+        total_env_steps=250e6,
+        entropy_coef=0.0015,
+        bound_coef=1.5,
+        bound_margin=0.90,
+        symmetry_coef=1.0,
+        dr_level_start=1.0,
+        terrain_curriculum=True,
+        terrain_level_start=0.5,
+        terrain_level_step=0.02,
+        critic_warmup_iters=15,
+        warm_start_std=0.24,
+        warm_start_lr=1e-4,
+        collapse_check_iter=0,
+    ),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
                        log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
@@ -536,6 +556,69 @@ def stage2_brawler_env_config(sprint: bool = False, **terrain_overrides) -> EnvC
       pure_yaw_prob=0.18,
   )
   gait_freq = (1.25, 1.8) if sprint else (1.25, 1.6)
+  return EnvConfig(
+      sim=sim_cfg,
+      command=cmd_cfg,
+      reward=rew_cfg,
+      dr=dr_cfg,
+      gait_freq=gait_freq,
+  )
+
+
+def stage2_allterrain_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
+  """Stage 2.2 unified smooth + 0.20 m rough + slope + 12 kg payload + sprint + 3D push config."""
+  t_defaults = dict(
+      enabled=True,
+      actor_height_scan=True,
+      viewer_jagged_layout=True,
+      max_jagged_amp=0.22,
+      max_step_height=0.14,
+      max_slope_deg=6.0,
+      min_spawn_row=0,
+  )
+  t_defaults.update(terrain_overrides)
+  t_cfg = TerrainConfig(**t_defaults)
+  sim_cfg = SimConfig(
+      xml_path=os.path.join(ASSETS_DIR, "scene_mjx_rough.xml"),
+      eval_xml_path=os.path.join(ASSETS_DIR, "scene_rough.xml"),
+      terrain=t_cfg,
+  )
+  weights = _default_weights()
+  weights["feet_stumble"] = -2.0
+  weights["feet_flat"] = -0.6
+  weights["lin_vel_z"] = -0.25
+  weights["orientation"] = -2.5
+  weights["stand_still"] = -0.35
+  weights["tracking_lin_vel"] = 3.0
+  weights["tracking_lin_vel_fine"] = 1.0
+  weights["tracking_ang_vel_fine"] = 1.4
+  pose_weights = _default_pose_weights()
+  pose_weights["hip_yaw"] = 0.3
+  rew_cfg = RewardConfig(
+      weights=weights,
+      pose_weights=pose_weights,
+      swing_height=0.09,
+      swing_height_rough_gain=0.45,
+      swing_height_max=0.18,
+      feet_phase_sigma=0.010,
+      stumble_speed=0.35,
+      stand_recovery_speed=0.25,
+  )
+  # Cover full viewer envelope (+10-15% headroom) on every axis independently so all combos train together.
+  dr_cfg = DomainRandConfig(
+      torso_payload=(-1.0, 14.0),
+      slope_prob=0.55,
+      slope_max_deg=10.0,
+      push_interval=(1.5, 4.0),
+      push_velocity=(0.15, 1.0),
+      push_vel_z=0.35,
+  )
+  cmd_cfg = CommandConfig(
+      lin_vel_x=(-0.6, 1.5) if sprint else (-0.6, 1.4),
+      small_prob=0.22,
+      pure_yaw_prob=0.18,
+  )
+  gait_freq = (1.25, 1.8) if sprint else (1.25, 1.75)
   return EnvConfig(
       sim=sim_cfg,
       command=cmd_cfg,

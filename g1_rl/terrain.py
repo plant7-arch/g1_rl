@@ -50,6 +50,7 @@ class TerrainConfig:
   scan_noise: float = 0.015  # m, per-point uniform half-width on actor scan
   scan_bias: float = 0.02  # m, per-episode uniform vertical offset half-width
   min_spawn_row: int = 0  # minimum tile row for spawn sampling (0 = full range)
+  viewer_jagged_layout: bool = False  # 40% viewer-matched 55%-facet jagged, 10% mild ramp
   seed: int = 0
 
 
@@ -146,16 +147,21 @@ def generate_heightfield(cfg: TerrainConfig) -> tuple[np.ndarray, float]:
         n1 = _value_noise_2d(rng, th, tw, 4, 4)
         n2 = _value_noise_2d(rng, th, tw, 8, 8)
         tile = (0.7 * n1 + 0.3 * n2) * (cfg.max_undulation_amp * level)
-      elif col_mod in (4, 5, 6):
+      elif col_mod in ((4, 5, 6, 7) if cfg.viewer_jagged_layout else (4, 5, 6)):
         # Jagged rocky surface: sharp ridges + per-cell facets.
-        coarse = _value_noise_2d(rng, th, tw, 6, 6)
-        ridges = 1.0 - np.abs(2.0 * _value_noise_2d(rng, th, tw, 12, 12) - 1.0)
-        spikes = rng.uniform(0.0, 1.0, size=(th, tw)).astype(np.float32)
-        mix = 0.25 * coarse + 0.35 * ridges + 0.40 * spikes
+        if cfg.viewer_jagged_layout:
+          ridges = 1.0 - np.abs(2.0 * _value_noise_2d(rng, th, tw, 12, 12) - 1.0)
+          spikes = rng.uniform(0.0, 1.0, size=(th, tw)).astype(np.float32)
+          mix = 0.45 * ridges + 0.55 * spikes
+        else:
+          coarse = _value_noise_2d(rng, th, tw, 6, 6)
+          ridges = 1.0 - np.abs(2.0 * _value_noise_2d(rng, th, tw, 12, 12) - 1.0)
+          spikes = rng.uniform(0.0, 1.0, size=(th, tw)).astype(np.float32)
+          mix = 0.25 * coarse + 0.35 * ridges + 0.40 * spikes
         # Slightly sharpen peaks so edges feel jagged rather than pillowy.
         mix = np.power(np.clip(mix, 0.0, 1.0), 1.15)
         tile = mix * (cfg.max_jagged_amp * level)
-      elif col_mod in (7, 8):
+      elif col_mod in ((8,) if cfg.viewer_jagged_layout else (7, 8)):
         # Sloped ramp + jagged surface noise.
         ys = np.linspace(-1.0, 1.0, th, dtype=np.float32)[:, None]
         xs = np.linspace(-1.0, 1.0, tw, dtype=np.float32)[None, :]

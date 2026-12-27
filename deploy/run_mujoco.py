@@ -451,7 +451,7 @@ class HudPanel:
         ("payload", "Torso payload", "kg", 0.0, 12.0, 1.0),
     ]
     if sim._hfield_id >= 0:
-      max_r = max(0.25, round(float(sim.rough_amp_target), 2))
+      max_r = max(0.20, round(float(sim.rough_amp_target), 2))
       env_specs.append(("rough", "Terrain rough", "m", 0.0, max_r, 0.01))
     for i, (sid, label, unit, lo, hi, step) in enumerate(env_specs):
       self.sliders.append({

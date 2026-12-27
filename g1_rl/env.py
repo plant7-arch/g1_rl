@@ -376,6 +376,11 @@ class G1Env:
     feet = d.site_xpos[self._feet_site]
     feet_prev = d_prev.site_xpos[self._feet_site]
     rel = gm.quat_rotate_inverse(heading, feet[0] - feet[1])
+    if self._terrain_enabled and self.cfg.reward.swing_height_rough_gain > 0.0:
+      scan_gz = terrain.sample_height_grid(self._terrain, q[0:2], gm.quat_to_yaw(quat), self._scan_grid)
+      local_roughness = jnp.max(scan_gz) - jnp.min(scan_gz)
+    else:
+      local_roughness = jnp.zeros((), dtype=jnp.float32)
     inp = rewards.RewardInputs(
         command=prev_info["command"],  # the command the action was chosen for
         lin_vel=gm.quat_rotate_inverse(heading, v[0:3]),
@@ -398,6 +403,7 @@ class G1Env:
         feet_lateral_distance=jnp.abs(rel[1]),
         self_contacts=self_contacts,
         fell=fell,
+        local_roughness=local_roughness,
     )
     return rewards.compute(inp, self._rconsts, self.cfg.reward)
 

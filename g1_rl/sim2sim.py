@@ -341,8 +341,10 @@ STAGE2_EXTRA_SCENARIOS = [
     ("slope 9 deg + 3x 3D push 0.6", (0.5, 0.0, 0.0), (3.0, 4.0, 5.0), (0.0, 0.60, 0.25), (-14.0, -18.0), 0.0, 9.0),
 ]
 
-STAGE2_MAX_ROUGH_SCENARIOS = [
-    ("jagged max (25 cm) walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 0.0, 0.0),
+STAGE2_COMBO_SCENARIOS = [
+    ("jagged 20 cm + 12kg walk 0.5", (0.5, 0.0, 0.0), None, (0.0, 0.0), (2.0, 18.0), 12.0, 0.0),
+    ("jagged 20 cm + 9 deg + 12kg + 3x 3D push", (0.5, 0.0, 0.0), (3.0, 4.0, 5.0), (0.0, 0.60, 0.25), (2.0, 18.0), 12.0, 9.0),
+    ("slope 9 deg + 12kg + sprint 1.0 + 3x push", (1.0, 0.0, 0.0), (3.0, 4.0, 5.0), (0.0, 0.60, 0.25), (-14.0, -18.0), 12.0, 9.0),
 ]
 
 
@@ -367,9 +369,7 @@ def run_sim2sim_rough(policy, xml_path: str | None = None, seconds: float = 10.0
     for name, cmd, push_t, push_v, xy, load, slope in STAGE2_EXTRA_SCENARIOS:
       res[name] = runner2.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
                               xy=xy, payload_kg=load, slope_deg=slope)
-    t3_cfg = TerrainConfig(enabled=True, max_jagged_amp=0.25, max_step_height=0.18, max_slope_deg=15.0)
-    runner3 = MujocoRunner(xml, policy, terrain_cfg=t3_cfg)
-    for name, cmd, push_t, push_v, xy, load, slope in STAGE2_MAX_ROUGH_SCENARIOS:
-      res[name] = runner3.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
+    for name, cmd, push_t, push_v, xy, load, slope in STAGE2_COMBO_SCENARIOS:
+      res[name] = runner2.run(cmd, seconds=seconds, push_time=push_t, push_vel=push_v,
                               xy=xy, payload_kg=load, slope_deg=slope)
   return res
