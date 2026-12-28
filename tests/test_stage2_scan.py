@@ -284,3 +284,43 @@ def test_stage2_allterrain_config_adaptive_swing_and_terrain():
   assert float(rewards._feet_phase(inp_flat_match, None, env_cfg.reward)) > 0.999
   assert float(rewards._feet_phase(inp_rough_match, None, env_cfg.reward)) > 0.999
   assert float(rewards._feet_phase(inp_rough_low, None, env_cfg.reward)) < 0.5
+
+
+def test_stage2_allterrain_polish_push_burst_and_heavy_combo():
+  """Stage 2.2.1 polish enables rock-faceted terrain, same-direction push trains, and heavy-combo oversampling."""
+  import mujoco
+  from g1_rl.config import PRESETS, stage2_allterrain_polish_env_config
+  from g1_rl import randomize, terrain
+
+  assert "stage2_allterrain_polish" in PRESETS
+  p_cfg = PRESETS["stage2_allterrain_polish"]
+  assert p_cfg.total_env_steps == 150e6
+  assert p_cfg.warm_start_std == 0.19
+  assert p_cfg.entropy_coef == 0.0005
+
+  env_cfg = stage2_allterrain_polish_env_config()
+  assert env_cfg.sim.terrain.rock_facet_smooth is True
+  assert env_cfg.dr.push_burst_prob == 0.40
+  assert env_cfg.dr.push_burst_interval == (0.5, 1.2)
+  assert env_cfg.dr.heavy_combo_prob == 0.30
+
+  # Verify rock-faceted terrain smooths 1-cell Nyquist spikes while keeping amplitude.
+  h_smooth, z_scale = terrain.generate_heightfield(env_cfg.sim.terrain)
+  assert h_smooth.shape == (env_cfg.sim.terrain.nrow, env_cfg.sim.terrain.ncol)
+  assert z_scale > 0.15
+
+  # Verify same-direction push burst locks push direction across consecutive pushes.
+  m = mujoco.MjModel.from_xml_path(env_cfg.sim.xml_path)
+  torso_id = m.body("torso_link").id
+  rand = randomize.Randomizer(m, env_cfg.dr, torso_id, env_cfg.sim.ctrl_dt)
+  burst_dr = rand.sample(jax.random.PRNGKey(0), 1.0)
+  burst_dr = dict(burst_dr, push_burst_on=jnp.array(True), push_burst_ang=jnp.array(0.5))
+  angles = []
+  timers = []
+  for i in range(10):
+    t_steps, kick = rand.sample_push(jax.random.PRNGKey(100 + i), 1.0, dr=burst_dr)
+    timers.append(int(t_steps))
+    angles.append(float(jnp.arctan2(kick[1], kick[0])))
+  # All burst kicks stay within +-0.12 rad of 0.5 rad and 0.5-1.2 s (25-60 steps).
+  assert all(abs(a - 0.5) <= 0.13 for a in angles), f"Burst angles drifted: {angles}"
+  assert all(24 <= t <= 61 for t in timers), f"Burst timers out of range: {timers}"

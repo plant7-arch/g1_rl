@@ -164,6 +164,11 @@ class DomainRandConfig:
   push_interval: tuple = (5.0, 10.0)  # s between pushes
   push_velocity: tuple = (0.1, 1.0)  # m/s, horizontal base velocity kick, random direction (v0.9: max 0.6)
   push_vel_z: float = 0.0  # m/s, vertical velocity kick half-width (3D push; 0 = horizontal only)
+  # Correlated same-direction push-train episodes (resists 20-30 s one-sided click-spam).
+  push_burst_prob: float = 0.0  # fraction of episodes with fixed push direction & rapid interval
+  push_burst_interval: tuple = (0.5, 1.2)  # s between consecutive kicks in burst episodes
+  # Corner-case oversampling: fraction of episodes forcing heavy load (8-14 kg) + steep slope (6-10 deg).
+  heavy_combo_prob: float = 0.0
   # --- (v0.9) slopes and sensor imperfections -------------------------------------
   # A slope is simulated by tilting gravity: physically the same as an endless incline,
   # and the flat-floor contact and foot-height code stays exact in the floor's frame.
@@ -398,6 +403,24 @@ PRESETS = {
         warm_start_lr=1e-4,
         collapse_check_iter=0,
     ),
+    # Stage 2.2.1 low-LR polish (~2.9 h for 150M steps on 2xT4) warm-started from v2.2.0:
+    # same-direction 3D push trains (0.5-1.2 s), 1-to-1 rock-faceted terrain, and 30% heavy-combo
+    # oversampling (8-14 kg + 6-10 deg slope) while preserving smooth-terrain quality.
+    "stage2_allterrain_polish": PPOConfig(
+        total_env_steps=150e6,
+        entropy_coef=0.0005,
+        bound_coef=1.5,
+        bound_margin=0.90,
+        symmetry_coef=1.0,
+        dr_level_start=1.0,
+        terrain_curriculum=True,
+        terrain_level_start=1.0,
+        terrain_level_step=0.02,
+        critic_warmup_iters=15,
+        warm_start_std=0.19,
+        warm_start_lr=8e-5,
+        collapse_check_iter=0,
+    ),
     # < 5 min check: tiny batch, a few iterations, frequent logs/checkpoints.
     "smoke": PPOConfig(num_envs=1024, unroll_length=16, total_env_steps=10 * 1024 * 16,
                        log_every=1, ckpt_every=5, dr_level_start=0.5, collapse_check_iter=0),
@@ -626,3 +649,15 @@ def stage2_allterrain_env_config(sprint: bool = False, **terrain_overrides) -> E
       dr=dr_cfg,
       gait_freq=gait_freq,
   )
+
+
+def stage2_allterrain_polish_env_config(sprint: bool = False, **terrain_overrides) -> EnvConfig:
+  """Stage 2.2.1 polish: rock-faceted terrain + same-direction push trains + heavy-combo oversampling."""
+  base = stage2_allterrain_env_config(sprint=sprint, rock_facet_smooth=True, **terrain_overrides)
+  dr_cfg = dataclasses.replace(
+      base.dr,
+      push_burst_prob=0.40,
+      push_burst_interval=(0.5, 1.2),
+      heavy_combo_prob=0.30,
+  )
+  return dataclasses.replace(base, dr=dr_cfg)

@@ -170,13 +170,23 @@ class Sim:
     py = max(1, int(round(8.0 / dy)))
     period_x, period_y = px * dx, py * dy
     rng = np.random.default_rng(seed)
-    ys = np.linspace(-hy, hy, nrow, dtype=np.float32)[:, None]
-    xs = np.linspace(-hx, hx, ncol, dtype=np.float32)[None, :]
     wx, wy = float(2.0 * math.pi / period_x), float(2.0 * math.pi / period_y)
-    ridges = 0.5 + 0.5 * np.sin(2.0 * wx * xs + wy * ys) * np.cos(2.0 * wy * ys - wx * xs)
+    tys = (np.arange(py, dtype=np.float32) * dy)[:, None]
+    txs = (np.arange(px, dtype=np.float32) * dx)[None, :]
+    ridges_tile = 0.5 + 0.5 * np.sin(2.0 * wx * txs + wy * tys) * np.cos(2.0 * wy * tys - wx * txs)
     facets_tile = rng.uniform(0.0, 1.0, size=(py, px)).astype(np.float32)
-    facets = facets_tile[np.arange(nrow)[:, None] % py, np.arange(ncol)[None, :] % px]
-    unit = np.power(np.clip(0.45 * ridges + 0.55 * facets, 0.0, 1.0), 1.15)
+    tile_raw = np.power(np.clip(0.45 * ridges_tile + 0.55 * facets_tile, 0.0, 1.0), 1.15)
+    # 5-point periodic rock-facet pass removes 1-cell Nyquist needle spikes (>50 deg) while keeping full amplitude.
+    tile = (
+        tile_raw
+        + np.roll(tile_raw, 1, axis=0) + np.roll(tile_raw, -1, axis=0)
+        + np.roll(tile_raw, 1, axis=1) + np.roll(tile_raw, -1, axis=1)
+    ) / 5.0
+    t_min, t_max = float(tile.min()), float(tile.max())
+    tile = (tile - t_min) / max(t_max - t_min, 1e-6)
+    r_idx = (np.arange(nrow) - int(round(hy / dy))) % py
+    c_idx = (np.arange(ncol) - int(round(hx / dx))) % px
+    unit = tile[r_idx[:, None], c_idx[None, :]]
     self._hfield_unit = unit.astype(np.float32)
     self._hfield_unit_max = max(float(unit.max()), 1e-6)
     self._half_size = (hx, hy)

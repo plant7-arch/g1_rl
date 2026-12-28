@@ -51,6 +51,7 @@ class TerrainConfig:
   scan_bias: float = 0.02  # m, per-episode uniform vertical offset half-width
   min_spawn_row: int = 0  # minimum tile row for spawn sampling (0 = full range)
   viewer_jagged_layout: bool = False  # 40% viewer-matched 55%-facet jagged, 10% mild ramp
+  rock_facet_smooth: bool = False  # 5-point rock-facet pass matching viewer/web hfield
   seed: int = 0
 
 
@@ -160,6 +161,14 @@ def generate_heightfield(cfg: TerrainConfig) -> tuple[np.ndarray, float]:
           mix = 0.25 * coarse + 0.35 * ridges + 0.40 * spikes
         # Slightly sharpen peaks so edges feel jagged rather than pillowy.
         mix = np.power(np.clip(mix, 0.0, 1.0), 1.15)
+        if cfg.rock_facet_smooth:
+          mix = (
+              mix
+              + np.roll(mix, 1, axis=0) + np.roll(mix, -1, axis=0)
+              + np.roll(mix, 1, axis=1) + np.roll(mix, -1, axis=1)
+          ) / 5.0
+          m_lo, m_hi = float(mix.min()), float(mix.max())
+          mix = (mix - m_lo) / max(m_hi - m_lo, 1e-6)
         tile = mix * (cfg.max_jagged_amp * level)
       elif col_mod in ((8,) if cfg.viewer_jagged_layout else (7, 8)):
         # Sloped ramp + jagged surface noise.

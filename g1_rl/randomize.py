@@ -54,16 +54,36 @@ class Randomizer:
   # ------------------------------------------------------------------ sampling
   def sample(self, rng, level) -> dict:
     c = self.cfg
-    k = jax.random.split(rng, 16)
+    k = jax.random.split(rng, 21)
 
     def scaled(key, rng_range, shape=(), nominal=1.0):
       x = jax.random.uniform(key, shape, minval=rng_range[0], maxval=rng_range[1])
       return nominal + level * (x - nominal)
 
+    payload = scaled(k[2], c.torso_payload, nominal=0.0)
+    gravity_dir = slope_gravity(k[9], k[10], k[11], c.slope_prob, c.slope_max_deg, level)
+    if c.heavy_combo_prob > 0.0:
+      heavy_on = jax.random.uniform(k[15]) < c.heavy_combo_prob
+      p_lo = max(8.0, 0.55 * c.torso_payload[1])
+      p_hi = max(p_lo, c.torso_payload[1])
+      heavy_payload = jax.random.uniform(k[16], minval=p_lo, maxval=p_hi) * level
+      payload = jnp.where(heavy_on, heavy_payload, payload)
+      heavy_tilt = jax.random.uniform(k[17], minval=0.6, maxval=1.0) * jnp.deg2rad(c.slope_max_deg) * level
+      heavy_ang = jax.random.uniform(k[18], minval=-jnp.pi, maxval=jnp.pi)
+      heavy_g = jnp.array([
+          jnp.sin(heavy_tilt) * jnp.cos(heavy_ang),
+          jnp.sin(heavy_tilt) * jnp.sin(heavy_ang),
+          -jnp.cos(heavy_tilt),
+      ])
+      gravity_dir = jnp.where(heavy_on, heavy_g, gravity_dir)
+
+    push_burst_on = (jax.random.uniform(k[19]) < c.push_burst_prob) if c.push_burst_prob > 0.0 else jnp.array(False)
+    push_burst_ang = jax.random.uniform(k[20], minval=-jnp.pi, maxval=jnp.pi)
+
     return {
         "friction": scaled(k[0], c.friction),
         "mass_scale": scaled(k[1], c.link_mass_scale, (self.nbody,)),
-        "payload": scaled(k[2], c.torso_payload, nominal=0.0),
+        "payload": payload,
         "com_offset": level * jax.random.uniform(
             k[3], (3,), minval=-c.torso_com_offset, maxval=c.torso_com_offset),
         "kp_scale": scaled(k[4], c.kp_scale, (self.nu,)),
@@ -72,23 +92,33 @@ class Randomizer:
         "armature_scale": scaled(k[7], c.armature_scale, (self.nv,)),
         # control steps of action delay: 0, 1 or 2
         "latency": latency_steps(jax.random.uniform(k[8]), c.latency_probs, level),
-        "gravity_dir": slope_gravity(k[9], k[10], k[11], c.slope_prob, c.slope_max_deg, level),
+        "gravity_dir": gravity_dir,
         "imu_tilt": level * jax.random.uniform(
             k[12], (2,), minval=-1.0, maxval=1.0) * jnp.deg2rad(c.imu_tilt_deg),
         "gyro_bias": level * jax.random.uniform(k[13], (3,), minval=-c.gyro_bias, maxval=c.gyro_bias),
         "joint_offset": level * jax.random.uniform(
             k[14], (self.nu,), minval=-c.joint_offset, maxval=c.joint_offset),
+        "push_burst_on": push_burst_on,
+        "push_burst_ang": push_burst_ang,
     }
 
   def nominal(self) -> dict:
     return self.sample(jax.random.PRNGKey(0), 0.0)
 
-  def sample_push(self, rng, level):
+  def sample_push(self, rng, level, dr: dict | None = None):
     """(timer in control steps, horizontal velocity kick) for the next push."""
     c = self.cfg
-    k1, k2, k3 = jax.random.split(rng, 3)
-    steps = jax.random.uniform(k1, minval=c.push_interval[0], maxval=c.push_interval[1]) / self.ctrl_dt
-    ang = jax.random.uniform(k2, minval=-jnp.pi, maxval=jnp.pi)
+    k1, k2, k3, k4 = jax.random.split(rng, 4)
+    steps_std = jax.random.uniform(k1, minval=c.push_interval[0], maxval=c.push_interval[1]) / self.ctrl_dt
+    ang_std = jax.random.uniform(k2, minval=-jnp.pi, maxval=jnp.pi)
+    if dr is not None and c.push_burst_prob > 0.0:
+      burst = dr["push_burst_on"]
+      steps_b = jax.random.uniform(k1, minval=c.push_burst_interval[0], maxval=c.push_burst_interval[1]) / self.ctrl_dt
+      jitter = jax.random.uniform(k4, minval=-0.12, maxval=0.12)
+      steps = jnp.where(burst, steps_b, steps_std)
+      ang = jnp.where(burst, dr["push_burst_ang"] + jitter, ang_std)
+    else:
+      steps, ang = steps_std, ang_std
     mag = jax.random.uniform(k3, minval=c.push_velocity[0], maxval=c.push_velocity[1]) * level
     return steps.astype(jnp.int32), mag * jnp.array([jnp.cos(ang), jnp.sin(ang)])
 

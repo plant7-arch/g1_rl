@@ -347,7 +347,7 @@ class G1Env:
         "dr": self.dr.sample(ks[8], dr_level),
         "push_vel": jnp.zeros(2),  # last applied kick, decaying (critic only)
     }
-    info["push_timer"], info["push_kick"] = self.dr.sample_push(ks[9], dr_level)
+    info["push_timer"], info["push_kick"] = self.dr.sample_push(ks[9], dr_level, dr=info["dr"])
     if self._actor_scan:
       b_max = cfg.sim.terrain.scan_bias * jnp.asarray(dr_level, jnp.float32) * (1.0 if cfg.noise.level > 0 else 0.0)
       info["scan_bias"] = jax.random.uniform(
@@ -489,7 +489,7 @@ class G1Env:
       d_push = d_prev.replace(qvel=d_prev.qvel.at[0:2].add(kick).at[2].add(vz))
     else:
       d_push = d_prev.replace(qvel=d_prev.qvel.at[0:2].add(kick))
-    next_timer, next_kick = self.dr.sample_push(k_push, info["dr_level"])
+    next_timer, next_kick = self.dr.sample_push(k_push, info["dr_level"], dr=info["dr"])
     info["push_timer"] = jnp.where(push, next_timer, info["push_timer"])
     info["push_kick"] = jnp.where(push, next_kick, info["push_kick"])
     info["push_vel"] = info["push_vel"] * 0.9 + kick

@@ -388,11 +388,36 @@ async function init() {
         sum += v;
       }
     }
-    const mean = sum / tileRaw.length;
-    const tileCentered = new Float32Array(tileRaw.length);
+    // 5-point periodic rock-facet pass removes 1-cell Nyquist needle spikes (>50 deg) while keeping full amplitude.
+    const tileSmooth = new Float32Array(py * px);
+    let tMin = Infinity, tMax = -Infinity;
+    for (let tr = 0; tr < py; tr++) {
+      const rUp = (tr + py - 1) % py;
+      const rDn = (tr + 1) % py;
+      for (let tc = 0; tc < px; tc++) {
+        const cLt = (tc + px - 1) % px;
+        const cRt = (tc + 1) % px;
+        const v = (
+          tileRaw[tr * px + tc]
+          + tileRaw[rUp * px + tc] + tileRaw[rDn * px + tc]
+          + tileRaw[tr * px + cLt] + tileRaw[tr * px + cRt]
+        ) * 0.2;
+        tileSmooth[tr * px + tc] = v;
+        if (v < tMin) tMin = v;
+        if (v > tMax) tMax = v;
+      }
+    }
+    const tSpan = Math.max(tMax - tMin, 1e-6);
+    let sumSm = 0;
+    for (let i = 0; i < tileSmooth.length; i++) {
+      tileSmooth[i] = (tileSmooth[i] - tMin) / tSpan;
+      sumSm += tileSmooth[i];
+    }
+    const mean = sumSm / tileSmooth.length;
+    const tileCentered = new Float32Array(tileSmooth.length);
     roughMinCentered = 0;
-    for (let i = 0; i < tileRaw.length; i++) {
-      const v = tileRaw[i] - mean;
+    for (let i = 0; i < tileSmooth.length; i++) {
+      const v = tileSmooth[i] - mean;
       tileCentered[i] = v;
       if (v < roughMinCentered) roughMinCentered = v;
     }
